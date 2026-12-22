@@ -1,6 +1,7 @@
 """ASM disks: discovery and the three ways of presenting them (ASMLib, udev, ASMFD)."""
 from __future__ import annotations
 
+import re
 import shlex
 from dataclasses import dataclass
 from typing import List
@@ -12,6 +13,7 @@ from .shell import fill, q
 
 DISCOVER = r"""
 lsblk -b -p -n -P -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT,PKNAME,MODEL,SERIAL | sed 's/^/DGBDISK /'
+(. /etc/os-release && echo "DGBOS $ID $VERSION_ID")
 """
 
 
@@ -23,6 +25,12 @@ class FoundDisk:
     serial: str
     blank: bool
     state: str
+
+
+def parse_os(output: str) -> int:
+    """Major release of Oracle Linux (or a compatible system) on the server; 0 when unknown."""
+    m = re.search(r"^DGBOS (?:ol|rhel|rocky|almalinux|centos) (\d+)", output, re.M)
+    return int(m.group(1)) if m else 0
 
 
 def parse_discovery(output: str) -> List[FoundDisk]:

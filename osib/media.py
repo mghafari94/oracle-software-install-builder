@@ -133,3 +133,87 @@ def check_media(project) -> List[str]:
     except (OSError, zipfile.BadZipFile) as exc:
         errors.append("cannot read the ASMLib files: %s" % exc)
     return errors
+
+
+# ------------------------------------------------------------ automatic detection
+# Oracle puts the release into its download names: LINUX.X64_193000_grid_home.zip, p6880880_230000_Linux-x86-64.zip,
+# linuxx64_12201_database.zip, p13390677_112040_Linux-x86-64_1of7.zip
+_RELEASE_IN_NAME = (
+    ("26ai", r"_23\d{4,5}_"),
+    ("21c", r"_21\d{3,4}_"),
+    ("19c", r"_19\d{3,4}_"),
+    ("12.2", r"_(12201|122010)_"),
+    ("12.1", r"_(12102|121020)_"),
+    ("11.2", r"_(11204|112040)_"),
+)
+
+
+def release_from_name(path: str) -> str:
+    """Release key taken from an Oracle download name, or '' when the name does not say."""
+    name = os.path.basename(path)
+    return next((key for key, pattern in _RELEASE_IN_NAME if re.search(pattern, name)), "")
+
+
+def _rpm_names(path: str) -> List[str]:
+    if path.lower().endswith(".rpm"):
+        return [os.path.basename(path)]
+    return [name for name, _ in _walk_zip(path)]
+
+
+def classify(path: str) -> str:
+    """Which box a file belongs to (a key of KINDS), judged by its content; '' when it cannot be told."""
+    try:
+        if path.lower().endswith(".rpm"):
+            return "asmlib" if os.path.basename(path).startswith("oracleasm") else "preinstall"
+        with zipfile.ZipFile(path) as z:
+            names = z.namelist()
+
+        # Patch zips come first: they may carry files named like the installers. Home images carry an
+        # OPatch directory of their own, so OPatch is only decided after the installers.
+        if any(re.match(r"^\d{6,10}/", n) for n in names):
+            return "ru"
+        if "gridSetup.sh" in names or any(n.startswith("grid/") for n in names):
+            return "grid"
+        if "runInstaller" in names or any(n.startswith("database/") for n in names):
+            return "db"
+        if any(n.startswith("OPatch/") for n in names):
+            return "opatch"
+        if any(n.lower().endswith((".rpm", ".zip")) for n in names):
+            rpms = _rpm_names(path)
+            if rpms:
+                return "asmlib" if any(n.startswith("oracleasm") for n in rpms) else "preinstall"
+    except (OSError, zipfile.BadZipFile):
+        pass
+    return ""
+
+
+def asmlib_os_majors(paths: List[str]) -> List[int]:
+    """Oracle Linux releases for which the files hold both ASMLib packages."""
+    found: dict = {}
+    for path in paths:
+        try:
+            names = _rpm_names(path)
+        except (OSError, zipfile.BadZipFile):
+            continue
+        for name in names:
+            m = _RPM.match(name)
+            el = _EL.search(m.group("rel")) if m else None
+            if el and m.group("arch") == "x86_64" and m.group("name") in ("oracleasm-support", "oracleasmlib"):
+                found.setdefault(int(el.group(1)), set()).add(m.group("name"))
+    return sorted(major for major, packages in found.items() if len(packages) == 2)
+
+
+def detect(files: dict) -> Tuple[str, List[int], List[str]]:
+    """From the selected files: (release key or '', Oracle Linux majors the ASMLib files serve, warnings)."""
+    warnings: List[str] = []
+    seen: dict = {}
+    for kind in ("grid", "db", "ru", "opatch"):
+        for path in files.get(kind, []):
+            key = release_from_name(path)
+            if key:
+                seen.setdefault(key, os.path.basename(path))
+    if len(seen) > 1:
+        warnings.append("the files belong to different releases: " +
+                        ", ".join("%s (%s)" % (name, key) for key, name in seen.items()))
+    release = next(iter(seen)) if len(seen) == 1 else ""
+    return release, asmlib_os_majors(files.get("asmlib", [])), warnings

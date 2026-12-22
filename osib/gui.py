@@ -173,6 +173,7 @@ class MainWindow(QMainWindow):
         self.status: dict = {}
         self.thread = None
         self.transport = None
+        self.server_os = 0            # Oracle Linux major reported by the servers, 0 until asked
         self.asker = HostKeyAsker(self)
         self.theme = ThemeController(QApplication.instance(), QSettings("OracleSoftwareInstallBuilder", "OracleSoftwareInstallBuilder"))
         self._build_ui()
@@ -500,6 +501,7 @@ class MainWindow(QMainWindow):
     def _servers_changed(self, passwords) -> None:
         """A plan belongs to one list of servers, so it is dropped when the list changes."""
         self.plan, self.status = [], {}
+        self.server_os = 0
         self._fill_servers()
         for f, text in zip(self.forms.values(), passwords):
             f.password.setText(text)
@@ -541,9 +543,18 @@ class MainWindow(QMainWindow):
     def _page_media(self) -> QWidget:
         w, v = self._page("Installer files on this computer")
         note = QLabel("Files are copied to each server over SSH and verified with SHA-256. ASMLib zips may contain "
-                      "nested zips; only packages for the chosen Oracle Linux are used.")
+                      "nested zips; only packages for the chosen Oracle Linux are used. "
+                      "The release and operating system are set from the files; Discover disks confirms them on the server.")
         note.setWordWrap(True)
         v.addWidget(note)
+        add_all = button("Add files (sorted automatically)...", lambda: self._add_files(""), True)
+        add_all.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        v.addWidget(add_all)
+        self.detected = QLabel()
+        self.detected.setObjectName("warn_box")
+        self.detected.setWordWrap(True)
+        self.detected.hide()
+        v.addWidget(self.detected)
         self.media = {}
         grid = QGridLayout()
         grid.setSpacing(14)
@@ -556,7 +567,7 @@ class MainWindow(QMainWindow):
             h = QHBoxLayout()
             h.addStretch()
             h.addWidget(button("Add...", lambda _=False, k=kind: self._add_files(k)))
-            h.addWidget(button("Clear", lambda _=False, k=kind: self.media[k].clear()))
+            h.addWidget(button("Clear", lambda _=False, k=kind: (self.media[k].clear(), self.apply_detection())))
             card.body.addLayout(h)
             card.follow(lst)
             grid.addWidget(card, n // 2, n % 2)
@@ -568,11 +579,64 @@ class MainWindow(QMainWindow):
         return w
 
     def _add_files(self, kind: str) -> None:
-        paths, _ = QFileDialog.getOpenFileNames(self, media.KINDS[kind], "", "Zip and RPM (*.zip *.rpm)")
-        for p in paths:
-            if kind in ("grid", "opatch", "ru"):
-                self.media[kind].clear()
-            self.media[kind].addItem(p)
+        heading = media.KINDS.get(kind, "Installer, patch and package files")
+        paths, _ = QFileDialog.getOpenFileNames(self, heading, "", "Zip and RPM (*.zip *.rpm)")
+        if paths:
+            self.add_paths(paths, kind)
+
+    def add_paths(self, paths, kind: str = "") -> None:
+        """Put every file into the box its content belongs to, then set the release and system from the files."""
+        unknown = []
+        for path in paths:
+            box = media.classify(path) or kind
+            if not box:
+                unknown.append(Path(path).name)
+                continue
+            if box in ("opatch", "ru"):
+                self.media[box].clear()
+            elif box in ("grid", "db") and media.release_from_name(path) != "11.2":
+                self.media[box].clear()        # 11.2 comes as several zips; later releases as one
+            if not self.media[box].findItems(path, Qt.MatchExactly):
+                self.media[box].addItem(path)
+        self.apply_detection(["not recognised, add it with the button of its box: " + n for n in unknown])
+
+    def _files(self) -> dict:
+        return {k: [lst.item(i).text() for i in range(lst.count())] for k, lst in self.media.items()}
+
+    def apply_detection(self, warnings=()) -> None:
+        files = self._files()
+        release, majors, more = media.detect(files)
+        warnings = list(warnings) + more
+        before = (self.release.currentData(), self.os_major.currentData())
+        if release:
+            if self.release.currentData() != release:
+                self._pick_card(catalog.RELEASES[release].card)
+                select(self.release, release)
+        if files["grid"]:
+            select(self.storage, ASM)
+        if files["asmlib"]:
+            select(self.method, catalog.ASMLIB)
+            if self.server_os:
+                if majors and self.server_os not in majors:
+                    warnings.append("the servers run Oracle Linux %d, but the ASMLib files are for %s" % (
+                        self.server_os, ", ".join(map(str, majors))))
+            elif majors and self.os_major.currentData() not in majors:
+                select(self.os_major, majors[-1])
+        self.from_form(quiet=True)
+        if before != (self.release.currentData(), self.os_major.currentData()) and self.plan:
+            self.plan, self.status = [], {}
+            self._fill_steps()
+            warnings.append("release or operating system changed: create the plan again")
+        found = []
+        if release:
+            found.append(catalog.RELEASES[release].title)
+        if majors:
+            found.append("ASMLib for Oracle Linux %s" % ", ".join(map(str, majors)))
+        lines = (["Detected from your files: " + "; ".join(found)] if found else []) + ["Warning: " + w for w in warnings]
+        self.detected.setText("\n".join(lines))
+        self.detected.setVisible(bool(lines))
+        if lines:
+            self.console.appendPlainText("\n".join(lines))
 
     def check_files(self) -> None:
         if not self.from_form():
@@ -663,14 +727,30 @@ class MainWindow(QMainWindow):
             r = self.transport.run(h, storage.DISCOVER, timeout=60)
             if r.rc != 0:
                 raise StepError(r.out)
-            return storage.parse_discovery(r.out)
+            return storage.parse_discovery(r.out), storage.parse_os(r.out)
 
-        def done(found) -> None:
+        def done(result) -> None:
+            found, major = result
+            self._server_reports_os(role, major)
             self.tables[role].setRowCount(0)
             for d in found:
                 self._disk_row(role, d.device, "%.0f GB" % (d.size / 1024 ** 3), d.state, d.blank, chosen.get(d.device))
 
         self._start(work, done)
+
+    def _server_reports_os(self, role: str, major: int) -> None:
+        """What the server says wins over what the files or the user suggested."""
+        if major not in (7, 8, 9):
+            return
+        if self.server_os and self.server_os != major:
+            self.console.appendPlainText("Warning: %s runs Oracle Linux %d, another server runs %d. All servers of one "
+                                     "project need the same release." % (role, major, self.server_os))
+            return
+        self.server_os = major
+        changed = self.os_major.currentData() != major
+        select(self.os_major, major)
+        self.console.appendPlainText("%s runs Oracle Linux %d%s" % (role, major, " - selected" if changed else ""))
+        self.apply_detection()
 
     def _page_settings(self) -> QWidget:
         w, v = self._page("Settings")
@@ -754,6 +834,8 @@ class MainWindow(QMainWindow):
     def to_form(self) -> None:
         p = self.project
         card = catalog.RELEASES[p.release].card
+        self.server_os = 0
+        self.detected.hide()
         self._pick_card(card)
         select(self.release, p.release)
         select(self.os_major, p.os_major)

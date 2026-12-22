@@ -39,7 +39,8 @@ Build a single `.exe` with `build_windows.bat`.
 
 1. Release: version, operating system, what to install, ASM disk method.
 2. Servers: add each server. All of them get the same release, users and directories.
-3. Installer files.
+3. Installer files: **Add files (sorted automatically)** puts each file in its box and sets the release, the operating
+   system and the ASM method from them. **Discover disks** then confirms the operating system on the server.
 4. ASM disks: **Discover disks** on each server and assign empty disks to `DATA` / `FRA`.
 5. Settings: users, directories, redundancy, listener port, installer options.
 6. Build: **Create plan**, then run step by step. Steps run as detached jobs: if the connection drops, run the step
