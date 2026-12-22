@@ -95,19 +95,23 @@ rpms=$(find @@stage@@/asmlib -maxdepth 1 -name '*.rpm' | sort)
 [ -n "$rpms" ] || die "no ASMLib packages were uploaded"
 pm_install $rpms
 k=$(uname -r)
+io_uring=0
 case "$k" in
   5.4.17*) say "UEK R6: the in-kernel oracleasm driver is used" ;;
   4.18.*)  rpm -q kmod-redhat-oracleasm >/dev/null 2>&1 || pm_install kmod-redhat-oracleasm ;;
   3.10.*)  rpm -q kmod-oracleasm >/dev/null 2>&1 || pm_install kmod-oracleasm ;;
   3.*|4.*) say "kernel $k: the in-kernel oracleasm driver is used" ;;
   *)       say "kernel $k: ASMLib uses io_uring"
+           io_uring=1
            if [ -r /proc/sys/kernel/io_uring_disabled ] && [ "$(cat /proc/sys/kernel/io_uring_disabled)" != 0 ]; then
              printf 'kernel.io_uring_disabled = 0\n' > /etc/sysctl.d/99-io_uring.conf
              run sysctl -w kernel.io_uring_disabled=0
            fi ;;
 esac
 run oracleasm configure -e -u @@grid_user@@ -g asmadmin -s y
+if [ "$io_uring" = 1 ]; then run oracleasm configure --iofilter @@iofilter@@; fi
 run oracleasm init
+run systemctl enable --now oracleasm
 make_disk() {
   local d="$1" label="$2" p
   p=$d; [ @@partition@@ = 1 ] && p=$(part_of "$d")
@@ -197,7 +201,8 @@ def step(p: Project, s: Server) -> Step:
     header = offline.header(p) if p.asm_method == catalog.ASMLIB else ""
     body = header + _PARTITION + fill(template, stage=q(p.stage_dir), grid_user=q(p.grid_owner),
                              partition=1 if p.partition_disks else 0, disks=calls, verify=verify,
-                             grid_home=q(p.grid_home))
+                             grid_home=q(p.grid_home),
+                             iofilter="y" if p.asm_iofilter else "n")
     listing = ", ".join("%s (%s)" % (d.device, d.label) for d in s.disks)
     return Step("disks", "ASM disks with %s" % catalog.ASM_METHODS[p.asm_method], s.role, body,
                 warning="These disks on the %s server will be used for ASM%s: %s. Only empty disks are accepted."

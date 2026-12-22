@@ -52,6 +52,7 @@ class Project:
     storage: str = ASM
     asm_method: str = catalog.ASMLIB
     partition_disks: bool = True
+    asm_iofilter: bool = True        # ASMLib 3 rejects writes to ASM disks that do not come from Oracle
 
     servers: List[Server] = field(default_factory=lambda: [Server("server1")])
 

@@ -78,6 +78,19 @@ def spin(low: int, high: int, value: int) -> QSpinBox:
     return s
 
 
+METHOD_HELP = {
+    catalog.ASMLIB: "Oracle ASMLib writes a label on each disk. ASM finds the disk by that label (ORCL:DATA01), so a "
+                    "changed /dev/sdX name after a reboot does not matter, and the software owner gets access to it. "
+                    "ASMLib 3 also has an I/O filter: it rejects writes to ASM disks that are not started by ASM, so "
+                    "a mistaken command such as dd cannot damage them.",
+    catalog.UDEV: "udev rules give each disk a permanent name (/dev/oracleasm/DATA01) and the right owner. They do "
+                  "not protect the disk from being overwritten.",
+    catalog.AFD: "ASM Filter Driver (ASMFD), part of Grid Infrastructure, gives each disk a permanent name "
+                 "(AFD:DATA01) and rejects writes that do not come from Oracle software. Oracle desupports it from "
+                 "26ai, and its filtering does not work on Linux kernel 5.14 or later.",
+}
+
+
 class FileDelegate(QStyledItemDelegate):
     """A chosen file on two lines, its name and then its folder; the item itself keeps the full path."""
 
@@ -532,6 +545,12 @@ class MainWindow(QMainWindow):
         self.method = section("ASM disk method", TileGroup("t4", "disk", [
             (catalog.ASMLIB, "ASMLib", "oracleasm packages from your zips"), (catalog.UDEV, "udev", "Persistent udev rules"),
             (catalog.AFD, "ASMFD", "ASM Filter Driver")]))
+        self.method_help = QLabel()
+        self.method_help.setWordWrap(True)
+        v.addWidget(self.method_help)
+        self.iofilter = QCheckBox("Protect the ASM disks with the ASMLib I/O filter (recommended)")
+        self.iofilter.setChecked(True)
+        v.addWidget(self.iofilter)
         self.user_label = QLabel("Software owners (releases before 19c)")
         self.user_label.setObjectName("card_title")
         v.addWidget(self.user_label)
@@ -568,12 +587,27 @@ class MainWindow(QMainWindow):
         asm = self.storage.currentData() == ASM
         self.method.setEnabled(asm)
         self.partition.setEnabled(asm)
+        self._show_method_help(asm)
         self._show_owners(asm and rel.key in ("11.2", "12.1", "12.2"))
         problems = [catalog.os_error(rel, self.os_major.currentData(), asm)]
         if asm:
             problems.append(catalog.method_error(rel, self.method.currentData(), self.os_major.currentData()))
         problems = [p for p in problems if p]
         self.hint.setText("Cannot continue: " + "\n".join(problems) if problems else rel.note)
+
+    def _show_method_help(self, asm: bool) -> None:
+        """Say what the chosen disk method does, and offer the I/O filter where ASMLib has one."""
+        method, major = self.method.currentData(), self.os_major.currentData()
+        text = METHOD_HELP[method]
+        offered = asm and method == catalog.ASMLIB
+        if offered and major == 7:
+            text += "\n\nThe I/O filter does not exist on Oracle Linux 7."
+        elif offered and major == 8:
+            text += "\n\nOn Oracle Linux 8 the I/O filter needs the UEK R7 kernel; other kernels ignore this option."
+        self.method_help.setText(text)
+        self.method_help.setVisible(asm)
+        self.iofilter.setVisible(offered)
+        self.iofilter.setEnabled(offered and major != 7)
 
     def _apply_support(self, rel) -> None:
         """Grey out what cannot work with the choices above it and move off a choice that became impossible."""
@@ -1010,6 +1044,7 @@ class MainWindow(QMainWindow):
         select(self.method, p.asm_method)
         select(self.user_model, p.user_model)
         self.partition.setChecked(p.partition_disks)
+        self.iofilter.setChecked(p.asm_iofilter)
         self._fill_servers()
         for kind, lst in self.media.items():
             lst.clear()
@@ -1034,6 +1069,7 @@ class MainWindow(QMainWindow):
         p.asm_method = self.method.currentData()
         p.user_model = self.user_model.currentData()
         p.partition_disks = self.partition.isChecked()
+        p.asm_iofilter = self.iofilter.isChecked()
         for s in p.servers:
             f = self.forms.get(s.role)
             if f is None:
