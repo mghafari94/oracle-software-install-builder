@@ -84,3 +84,15 @@ def test_the_download_link_names_the_right_repository():
         base + "OL9/appstream/x86_64/getPackage/oracle-ai-database-preinstall-26ai-1.0-2.el9.x86_64.rpm")
     assert preinstall_link(project(release="19c", os_major=8)) == base + "OL8/appstream/x86_64/index.html"
     assert preinstall_link(project(release="12.2", os_major=7)) == base + "OL7/latest/x86_64/index.html"
+
+
+def test_progress_saved_under_another_project_name_is_found(tmp_path):
+    p, runner = make(tmp_path)
+    plan = [Step(i, i, "server1", "true") for i in ("check", "upload", "os", "packages")]
+    assert runner.other_progress(plan) == {}
+    p.name = "old_name"
+    for step in plan[:3]:
+        runner.mark_done(step)
+    p.name = "new_name"
+    assert not any(runner.states(plan).values())
+    assert runner.other_progress(plan) == {"old_name": 3}

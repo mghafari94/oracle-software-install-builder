@@ -1,6 +1,7 @@
 """The step list says what is completed and stays on the step that runs or comes next."""
 from PySide6.QtWidgets import QApplication
 
+from osib import gui
 from osib.build import build_plan
 
 from .matrix import project
@@ -89,4 +90,29 @@ def test_run_next_starts_after_what_the_server_already_has(monkeypatch):
     w.run_next()
     pump(w)
     assert ran == [w.plan[3].key]
+    w.close()
+
+
+def test_the_user_is_offered_the_installation_found_on_the_server(monkeypatch):
+    w = window()
+    ran = []
+    finished = [s.key for s in w.plan[:3]]
+
+    class FakeRunner:
+        def states(self, steps):
+            return {s.key: "done" if w.project.name == "old_name" and s.key in finished else "" for s in steps}
+
+        def other_progress(self, steps):
+            return {"old_name": 3}
+
+        def run(self, step):
+            ran.append(step.key)
+
+    monkeypatch.setattr(w, "_runner", lambda log: FakeRunner())
+    monkeypatch.setattr(w, "_confirm", lambda steps: True)
+    monkeypatch.setattr(gui.QInputDialog, "getItem", lambda *a: (a[3][0], True))
+    w.run_next()
+    for _ in range(5):
+        pump(w)
+    assert w.project.name == "old_name" and ran == [w.plan[3].key]
     w.close()

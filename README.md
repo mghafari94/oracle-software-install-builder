@@ -52,7 +52,8 @@ says what is missing and puts the cursor in that input. **Back** is always allow
 ## Continuing an installation
 
 Progress is kept on the server (`/var/lib/dgbuilder/<project name>/`), so it survives closing the application,
-restarting it and updating to a newer version. Open the same project (or keep the same project name), enter the
+restarting it and updating to a newer version. Open the same project (if the name differs, the application offers
+the installation it finds on the server), enter the
 passwords and press **Create plan**: the progress is read from the server and **Run next step** / **Run all**
 start at the first step that is not completed. A step that is still running is followed, not started again, and a
 step that finished while the application was closed counts as completed. **Run selected** on a completed step asks

@@ -127,6 +127,20 @@ class Runner:
                         found[s.key] = ""
         return found
 
+    def other_progress(self, steps) -> Dict[str, int]:
+        """Installations recorded on the first server under another project name: name -> completed steps."""
+        mine = [s for s in steps if s.role == steps[0].role]
+        ids = " ".join(q(s.id) for s in mine)
+        script = (
+            'for d in %s/*/; do\n'
+            '  d=${d%%/}; [ -f "$d/upload/done" ] || continue\n'
+            '  n=0; for i in %s; do { [ -f "$d/$i/done" ] || [ "$(cat "$d/$i/rc" 2>/dev/null)" = 0 ]; } && n=$((n+1)); done\n'
+            '  echo "DGB|other|${d##*/}|$n"\n'
+            'done\n' % (q(self.state_dir), ids))
+        r = self.t.run(self.host(self.server(mine[0])), script, timeout=120)
+        found = (ln.split("|") for ln in r.out.splitlines() if ln.startswith("DGB|other|"))
+        return {x[2]: int(x[3]) for x in found if x[2] != self.p.name}
+
     def _expected_files(self, step: Step):
         """(path on the server, size) of every file the upload step copies."""
         for kind in step.uploads:

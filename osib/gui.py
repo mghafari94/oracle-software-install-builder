@@ -8,10 +8,10 @@ import sys
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSettings, Qt, QThread, Signal
+from PySide6.QtCore import QObject, QSettings, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QListView, QComboBox, QFileDialog, QFormLayout, QFrame, QGridLayout, 
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
+                               QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QSplitter,
                                QSizePolicy, QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
@@ -171,6 +171,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1040, min(640, height))
         self.resize(width, height)
         self.project = Project()
+        self.fresh_name = ""            # project for which the user chose to start anew
         self.forms: dict = {}
         self.tables: dict = {}
         self.plan = []
@@ -1051,7 +1052,8 @@ class MainWindow(QMainWindow):
         self.from_form()
         path, _ = QFileDialog.getSaveFileName(self, "Save project", self.project.name + ".json", "JSON (*.json)")
         if path:
-            self.project.name = "".join(c for c in Path(path).stem if c.isalnum() or c in "_-")[:40] or "install_project"
+            if "done" not in self.status.values():     # the progress on the server is filed under this name
+                self.project.name = "".join(c for c in Path(path).stem if c.isalnum() or c in "_-")[:40] or "install_project"
             Path(path).write_text(self.project.to_json(), encoding="utf-8")
 
     def load(self) -> None:
@@ -1169,9 +1171,22 @@ class MainWindow(QMainWindow):
         self._ensure_transport()
 
         def work(log):
-            return self._runner(log).states(self.plan)
+            runner = self._runner(log)
+            found = runner.states(self.plan)
+            others = {}
+            if not any(found.values()) and self.fresh_name != self.project.name:
+                others = runner.other_progress(self.plan)
+            return found, others
 
-        def done(result) -> None:
+        def done(answer) -> None:
+            result, others = answer
+            adopt = self._adopt(others) if others else False
+            if adopt is None:
+                self._log("nothing was run")
+                return
+            if adopt:
+                QTimer.singleShot(0, lambda: self.refresh_status(then))     # once this operation has ended
+                return
             self.status = result
             self._fill_steps()
             finished = sum(state == "done" for state in result.values())
@@ -1188,6 +1203,23 @@ class MainWindow(QMainWindow):
             return True
         return QMessageBox.question(self, "Please confirm", "\n\n".join(warnings) + "\n\nContinue?",
                                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+
+    def _adopt(self, others) -> bool:
+        """The server has an installation recorded under another project name: continue it, or start a new one."""
+        choices = ["%s  (%d steps completed)" % (name, count) for name, count in sorted(others.items())]
+        new = "No, start a new installation"
+        choice, ok = QInputDialog.getItem(
+            self, "Installation found on the server",
+            "Nothing is recorded for project '%s', but the server has progress under another name.\n"
+            "Continue that installation?" % self.project.name, choices + [new], 0, False)
+        if not ok:
+            return None
+        if choice == new:
+            self.fresh_name = self.project.name
+            return False
+        self.project.name = choice.split("  (")[0]
+        self._log("continuing the installation recorded as '%s'" % self.project.name)
+        return True
 
     # Every run first reads the progress from the servers, so finished steps are never repeated by accident and
     # a step that is still running is followed instead of starting another one beside it.
