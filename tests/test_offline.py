@@ -15,7 +15,6 @@ def test_every_package_manager_call_is_offline():
             for line in s.script.splitlines():
                 if re.search(r'(\$pm|"\$pm"|\byum|\bdnf) .*\b(install|list)\b', line) and 'say "' not in line:
                     assert '"${OFFLINE[@]}"' in line, (s.title, line)
-            assert "yum.oracle.com" not in s.script
 
 
 def run_shell(tmp_path, dvd, body, package_in_dvd=True):

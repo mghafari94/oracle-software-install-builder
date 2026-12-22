@@ -49,6 +49,15 @@ Build a single `.exe` with `build_windows.bat`.
 **Next** and the page list do not move past a page that still misses required information: the window stays there,
 says what is missing and puts the cursor in that input. **Back** is always allowed.
 
+## Continuing an installation
+
+Progress is kept on the server (`/var/lib/dgbuilder/<project name>/`), so it survives closing the application,
+restarting it and updating to a newer version. Open the same project (or keep the same project name), enter the
+passwords and press **Create plan**: the progress is read from the server and **Run next step** / **Run all**
+start at the first step that is not completed. A step that is still running is followed, not started again, and a
+step that finished while the application was closed counts as completed. **Run selected** on a completed step asks
+before running it again.
+
 ## No internet needed
 
 The tool is made for servers without internet access. Every package manager call disables all repositories of the

@@ -1,6 +1,8 @@
 """Desktop user interface (PySide6)."""
 from __future__ import annotations
 
+import html
+import re
 import os
 import sys
 import threading
@@ -1091,6 +1093,7 @@ class MainWindow(QMainWindow):
         self.plan = build_plan(self.project)
         self.status = {}
         self._fill_steps()
+        self.refresh_status()           # a new plan always starts from what the servers already have
 
     def _current_step(self) -> int:
         """Row of the step that is running, else of the one that failed, else of the next one; -1 when all are done."""
@@ -1159,41 +1162,67 @@ class MainWindow(QMainWindow):
             return False
         return True
 
-    def refresh_status(self) -> None:
+    def refresh_status(self, then=None) -> None:
+        """Ask the servers how far the installation is; ``then`` continues with that answer."""
         if not self._ready():
             return
         self._ensure_transport()
 
         def work(log):
-            runner = self._runner(log)
-            return {s.key: "done" for s in self.plan if runner.done(s)}
+            return self._runner(log).states(self.plan)
 
         def done(result) -> None:
             self.status = result
             self._fill_steps()
+            finished = sum(state == "done" for state in result.values())
+            self._log("progress on the server: %d of %d steps completed" % (finished, len(self.plan)))
+            if then:
+                then()
 
         self._start(work, done)
 
     def _confirm(self, steps) -> bool:
-        warnings = ["%s: %s" % (s.title, s.warning) for s in steps if s.warning]
+        warnings = ["%s: %s" % (s.title, s.warning) for s in steps
+                    if s.warning and self.status.get(s.key) != "running"]
         if not warnings:
             return True
         return QMessageBox.question(self, "Please confirm", "\n\n".join(warnings) + "\n\nContinue?",
                                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
 
+    # Every run first reads the progress from the servers, so finished steps are never repeated by accident and
+    # a step that is still running is followed instead of starting another one beside it.
     def run_next(self) -> None:
-        if self._ready():
-            pending = [s for s in self.plan if self.status.get(s.key) != "done"]
-            if pending:
-                self._execute(pending[:1])
+        self.refresh_status(lambda: self._run_pending(1))
 
     def run_all(self) -> None:
-        if self._ready():
-            self._execute([s for s in self.plan if self.status.get(s.key) != "done"])
+        self.refresh_status(lambda: self._run_pending(len(self.plan)))
 
     def run_selected(self) -> None:
-        if self._ready() and 0 <= self.steps.currentRow() < len(self.plan):
-            self._execute([self.plan[self.steps.currentRow()]])
+        row = self.steps.currentRow()
+        if self._ready() and 0 <= row < len(self.plan):
+            step = self.plan[row]
+            self.refresh_status(lambda: self._run_one(step))
+
+    def _run_pending(self, limit: int) -> None:
+        pending = [s for s in self.plan if self.status.get(s.key) != "done"]
+        pending.sort(key=lambda s: self.status.get(s.key) != "running")      # a running step comes first
+        if not pending:
+            self._log("all steps are completed; nothing to run")
+            return
+        self._execute(pending[:limit])
+
+    def _run_one(self, step) -> None:
+        self.steps.setCurrentRow(self.plan.index(step))
+        busy = [s for s in self.plan if self.status.get(s.key) == "running" and s.key != step.key]
+        if busy:
+            QMessageBox.information(self, "Build", "'%s' is still running on the server. Use Run next step to follow "
+                                    "it." % busy[0].title)
+            return
+        if self.status.get(step.key) == "done" and QMessageBox.question(
+                self, "Already completed", "'%s' is already completed. Run it again?" % step.title,
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self._execute([step])
 
     def mark_selected(self) -> None:
         if not (self._ready() and 0 <= self.steps.currentRow() < len(self.plan)):
@@ -1207,7 +1236,7 @@ class MainWindow(QMainWindow):
             self.status[step.key] = "done"
             self._fill_steps()
 
-        self._start(lambda log: self._runner(log).mark_done(step), done)
+        self._start(lambda log: self._runner(log).mark_done(step, skipped=True), done)
 
     def _execute(self, steps) -> None:
         if not steps or not self._confirm(steps):
@@ -1217,10 +1246,7 @@ class MainWindow(QMainWindow):
 
         def work(log):
             runner = self._runner(log)
-            for s in steps:
-                if len(steps) > 1 and runner.done(s):
-                    self.step_changed.emit(s.key, "done")
-                    continue
+            for s in steps:          # already filtered against the progress just read from the servers
                 current["step"] = s
                 self.step_changed.emit(s.key, "running")
                 runner.run(s)
@@ -1275,9 +1301,33 @@ class MainWindow(QMainWindow):
             self._log("ERROR: " + error)
             if on_error:
                 on_error()
-            QMessageBox.critical(self, "Operation failed", error)
+            self._show_error(error)
         else:
             on_ok(result)
+
+    def _show_error(self, error: str) -> None:
+        link = re.search(r"https://\S+", error)
+        if not link:
+            QMessageBox.critical(self, "Operation failed", error)
+            return
+        url = link.group(0)
+        text = html.escape(error.replace(url, "").rstrip(" :"))
+        box = QMessageBox(QMessageBox.Critical, "Download needed", "", QMessageBox.Close, self)
+        box.setTextFormat(Qt.RichText)
+        box.setText('%s:<br><br><a href="%s">%s</a><br><br>Download it on a computer with internet access, then '
+                    'choose the file with the button below. Completed steps are not run again.' % (text, url, url))
+        box.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        add = box.addButton("Add the downloaded RPM...", QMessageBox.ActionRole)
+        box.exec()
+        if box.clickedButton() is add:
+            self.add_downloaded()
+
+    def add_downloaded(self) -> None:
+        """Take the preinstall RPM into the project and make the plan again; progress comes from the servers."""
+        before = self.media["preinstall"].count()
+        self._add_files("preinstall")
+        if self.media["preinstall"].count() > before:
+            self.create_plan()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt name
         if self.thread is not None:

@@ -58,3 +58,35 @@ def test_running_steps_report_from_the_worker_thread(monkeypatch):
     assert seen == [s.key for s in w.plan[:2]]
     assert w.steps.currentRow() == 2 and "Completed" in w.steps.item(1).text()
     w.close()
+
+
+def pump(w):
+    app = QApplication.instance()
+    for _ in range(1000):
+        app.processEvents()
+        if w.thread is None:
+            app.processEvents()
+            if w.thread is None:
+                return
+        elif w.thread is not None:
+            w.thread.wait(10)
+
+
+def test_run_next_starts_after_what_the_server_already_has(monkeypatch):
+    w = window()                       # a new window knows nothing about earlier runs
+    ran = []
+    finished = [s.key for s in w.plan[:3]]
+
+    class FakeRunner:
+        def states(self, steps):
+            return {s.key: "done" if s.key in finished else "" for s in steps}
+
+        def run(self, step):
+            ran.append(step.key)
+
+    monkeypatch.setattr(w, "_runner", lambda log: FakeRunner())
+    monkeypatch.setattr(w, "_confirm", lambda steps: True)
+    w.run_next()
+    pump(w)
+    assert ran == [w.plan[3].key]
+    w.close()

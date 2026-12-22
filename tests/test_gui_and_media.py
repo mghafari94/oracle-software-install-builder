@@ -75,6 +75,7 @@ def test_window_builds_a_plan(monkeypatch):
     assert win.project.servers[0].disks[1].label == "FRA01" and win.project.release == "19c"
     monkeypatch.setattr(win, "validate", lambda: [])
     monkeypatch.setattr(win, "missing", lambda: [])
+    monkeypatch.setattr(win, "refresh_status", lambda then=None: None)
     win.create_plan()
     assert win.steps.count() == len(win.plan) == 20
     win.close()

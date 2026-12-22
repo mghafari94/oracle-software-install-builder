@@ -38,6 +38,7 @@ def job_script(job: str, body: str) -> str:
     head += 'exec 3<&-\nrm -f "$JOB/pw"\n'
     # the body runs in a child shell so that 'die' and 'exit' still let the exit code be recorded
     return head + "(\n" + PREAMBLE + body.rstrip("\n") + "\n)\nrc=$?\n" \
+        '[ "$rc" = 0 ] && : > "$JOB/done"\n' \
         'echo "$rc" > "$JOB/rc.tmp" && mv "$JOB/rc.tmp" "$JOB/rc"\n'
 
 
@@ -55,7 +56,7 @@ def launch_script(job: str, run_sh: str) -> str:
         + 'umask 077\nmkdir -p "$JOB" && chmod 700 "$JOB" || { echo "DGB|launch|cannot create the job directory"; exit 0; }\n'
         + 'if alive; then echo "DGB|launch|running"; exit 0; fi\n'
         + 'if [ -f "$JOB/log" ]; then mv "$JOB/log" "$JOB/log.$(date +%s)"; fi\n'
-        + 'rm -f "$JOB/rc" "$JOB/pid" "$JOB/pw"\n'
+        + 'rm -f "$JOB/rc" "$JOB/pid" "$JOB/pw" "$JOB/done"\n'
         + "cat > \"$JOB/run.sh\" <<'DGBRUNSH'\n" + run_sh + "DGBRUNSH\n"
         + 'mkfifo -m 600 "$JOB/pw" || { echo "DGB|launch|mkfifo failed"; exit 0; }\n'
         + ': > "$JOB/log"\n'
@@ -98,14 +99,59 @@ class Runner:
         from .hosts import HostCfg
         return HostCfg(s.address, s.ssh_port, s.auth, s.key_file, s.role)
 
-    def done(self, step: Step) -> bool:
-        r = self.t.run(self.host(self.server(step)), "test -f %s && echo yes || echo no\n"
-                       % q(job_dir(self.p, step, self.state_dir) + "/done"), timeout=60)
-        return r.out.strip().endswith("yes")
+    def states(self, steps) -> Dict[str, str]:
+        """What the servers know about the steps: key -> "done", "running", "failed" or "" (not run)."""
+        found: Dict[str, str] = {}
+        for role in dict.fromkeys(s.role for s in steps):
+            mine = [s for s in steps if s.role == role]
+            script = _ALIVE + "".join(
+                'JOB=%s\n'
+                'if alive; then st=running\n'
+                'elif [ -f "$JOB/done" ]; then st=done; grep -q skipped "$JOB/done" && st=skipped\n'
+                'elif [ -f "$JOB/rc" ]; then st=failed; [ "$(cat "$JOB/rc")" = 0 ] && st=done\n'
+                'else st=none; fi\n'
+                'echo "DGB|state|%s|$st"\n' % (q(job_dir(self.p, s, self.state_dir)), s.id) for s in mine)
+            r = self.t.run(self.host(self.server(mine[0])), script, timeout=120)
+            answers = dict(ln.split("|")[2:4] for ln in r.out.splitlines() if ln.startswith("DGB|state|"))
+            if len(answers) != len(mine):
+                raise StepError("cannot read the progress from %s: %s" % (role, r.out.strip()[-500:]))
+            for s in mine:
+                state = answers[s.id]
+                found[s.key] = {"skipped": "done", "none": ""}.get(state, state)
+            # "done" for an upload only counts while the files chosen now are really on the server: a file that was
+            # added afterwards (the preinstall RPM, for example) must still be copied
+            for s in mine:
+                finished = all(found[x.key] == "done" for x in mine if x.kind != "upload")
+                if s.kind == "upload" and found[s.key] == "done" and answers[s.id] != "skipped" and not finished:
+                    if not self._uploaded(s):
+                        found[s.key] = ""
+        return found
 
-    def mark_done(self, step: Step) -> None:
+    def _expected_files(self, step: Step):
+        """(path on the server, size) of every file the upload step copies."""
+        for kind in step.uploads:
+            paths = self.p.media.get(kind, [])
+            folder = "%s/%s" % (self.p.stage_dir, kind)
+            if kind in ("asmlib", "preinstall"):
+                for name, data in media_mod.collect_rpms(paths, self.p.os_major)[0].items():
+                    yield "%s/%s" % (folder, name), len(data)
+            else:
+                for path in paths:
+                    yield "%s/%s" % (folder, os.path.basename(path)), os.path.getsize(path)
+
+    def _uploaded(self, step: Step) -> bool:
+        script = "".join('[ "$(stat -c %%s %s 2>/dev/null)" = %d ] || echo DGB-MISSING\n' % (q(path), size)
+                         for path, size in self._expected_files(step))
+        r = self.t.run(self.host(self.server(step)), script + "echo checked\n", timeout=120)
+        return "checked" in r.out and "DGB-MISSING" not in r.out
+
+    def done(self, step: Step) -> bool:
+        return self.states([step])[step.key] == "done"
+
+    def mark_done(self, step: Step, skipped: bool = False) -> None:
         d = job_dir(self.p, step, self.state_dir)
-        r = self.t.run(self.host(self.server(step)), "mkdir -p %s && : > %s/done\n" % (q(d), q(d)), timeout=60)
+        r = self.t.run(self.host(self.server(step)), "mkdir -p %s && echo %s > %s/done\n"
+                       % (q(d), "skipped" if skipped else "ran", q(d)), timeout=60)
         if r.rc != 0:
             raise StepError("cannot record the step: %s" % r.out)
 

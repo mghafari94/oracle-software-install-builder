@@ -49,8 +49,8 @@ local_rpms=$(find @@stage@@/preinstall -maxdepth 1 -name '*.rpm' 2>/dev/null | s
 if [ -n "$local_rpms" ]; then pm_install $local_rpms; fi
 if [ -z "$(rpm -qa '@@preinstall@@*')" ]; then
   offline_repo
-  [ -n "$DVD" ] || die "@@preinstall@@ is not installed and no Oracle Linux DVD was found. Put the DVD in the server or give its ISO file in Settings"
-  "$pm" "${OFFLINE[@]}" list available @@preinstall@@ >/dev/null 2>&1 || die "@@preinstall@@ is not on this DVD. Download the RPM on a connected computer, add it under Installer files, Preinstall, create the plan again and run the upload step again"
+  [ -n "$DVD" ] || die "@@preinstall@@ is not installed and no Oracle Linux DVD was found. Put the DVD in the server (or give its ISO file in Settings), or download the RPM: @@link@@"
+  "$pm" "${OFFLINE[@]}" list available @@preinstall@@ >/dev/null 2>&1 || die "@@preinstall@@ is not on this DVD. Download the RPM on a computer with internet access: @@link@@"
   pm_install @@preinstall@@
 fi
 for tool in unzip parted psmisc; do rpm -q $tool >/dev/null 2>&1 || pm_install $tool; done
@@ -106,6 +106,14 @@ def _limits(user: str) -> str:
     return "\n".join(lines)
 
 
+def preinstall_link(p: Project) -> str:
+    """Where the preinstall RPM can be downloaded on a computer that has internet access."""
+    repo = "https://yum.oracle.com/repo/OracleLinux/OL%d/%s/x86_64/" % (p.os_major, "appstream" if p.os_major >= 8 else "latest")
+    if p.release == "26ai" and p.os_major >= 8:          # the file name given in the 26ai installation guide
+        return repo + "getPackage/oracle-ai-database-preinstall-26ai-1.0-2.el%d.x86_64.rpm" % p.os_major
+    return repo + "index.html"
+
+
 def steps(p: Project, s: Server) -> list:
     """[check, os, packages, users]"""
     rel = catalog.RELEASES[p.release]
@@ -126,7 +134,7 @@ def steps(p: Project, s: Server) -> list:
                             % (s.role, s.fqdn)))
 
     out.append(Step("packages", "Preinstall RPM and packages", s.role, offline.header(p) + fill(
-        _PACKAGES, stage=q(p.stage_dir), preinstall=rel.preinstall)))
+        _PACKAGES, stage=q(p.stage_dir), preinstall=rel.preinstall, link=preinstall_link(p))))
 
     owner = p.grid_owner if grid else p.oracle_user
     dirs = [("775", p.oracle_user, p.oracle_base), ("775", p.oracle_user, p.oracle_home)]
