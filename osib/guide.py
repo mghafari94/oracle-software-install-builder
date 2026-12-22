@@ -78,8 +78,8 @@ def problems(p: Project, passwords: dict, asm_password: str, os_password: str) -
             found.append(Problem(SETTINGS, ("asm_password",), err))
     if os_password and re.search(r"[\r\n:]", os_password):
         found.append(Problem(SETTINGS, ("os_password",), "OS password must not contain ':' or line breaks"))
-    if p.configure_repo and not p.iso_mount.startswith("/"):
-        found.append(Problem(SETTINGS, ("field", "iso_mount"), "enter where the Oracle Linux DVD is mounted"))
+    if not p.iso_mount.startswith("/"):
+        found.append(Problem(SETTINGS, ("field", "iso_mount"), "enter the DVD mount point or the path of its ISO file"))
 
     def order(x: Problem):
         if x.target[0] != "server":

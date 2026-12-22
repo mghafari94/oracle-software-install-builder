@@ -6,7 +6,7 @@ import shlex
 from dataclasses import dataclass
 from typing import List
 
-from . import catalog
+from . import catalog, offline
 from .config import Project, Server
 from .plan import Step
 from .shell import fill, q
@@ -93,13 +93,12 @@ make_partition() {
 _ASMLIB = r"""
 rpms=$(find @@stage@@/asmlib -maxdepth 1 -name '*.rpm' | sort)
 [ -n "$rpms" ] || die "no ASMLib packages were uploaded"
-pm=yum; command -v dnf >/dev/null && pm=dnf
-run $pm install -y $rpms
+pm_install $rpms
 k=$(uname -r)
 case "$k" in
   5.4.17*) say "UEK R6: the in-kernel oracleasm driver is used" ;;
-  4.18.*)  rpm -q kmod-redhat-oracleasm >/dev/null 2>&1 || run $pm install -y kmod-redhat-oracleasm ;;
-  3.10.*)  rpm -q kmod-oracleasm >/dev/null 2>&1 || run $pm install -y kmod-oracleasm ;;
+  4.18.*)  rpm -q kmod-redhat-oracleasm >/dev/null 2>&1 || pm_install kmod-redhat-oracleasm ;;
+  3.10.*)  rpm -q kmod-oracleasm >/dev/null 2>&1 || pm_install kmod-oracleasm ;;
   3.*|4.*) say "kernel $k: the in-kernel oracleasm driver is used" ;;
   *)       say "kernel $k: ASMLib uses io_uring"
            if [ -r /proc/sys/kernel/io_uring_disabled ] && [ "$(cat /proc/sys/kernel/io_uring_disabled)" != 0 ]; then
@@ -195,7 +194,8 @@ def step(p: Project, s: Server) -> Step:
     verify = "\n".join('[ -b /dev/oracleasm/%s ] || die "/dev/oracleasm/%s was not created"\nrun ls -lL /dev/oracleasm/%s'
                        % (d.label, d.label, d.label) for d in s.disks)
     template = {catalog.ASMLIB: _ASMLIB, catalog.UDEV: _UDEV, catalog.AFD: _AFD}[p.asm_method]
-    body = _PARTITION + fill(template, stage=q(p.stage_dir), grid_user=q(p.grid_owner),
+    header = offline.header(p) if p.asm_method == catalog.ASMLIB else ""
+    body = header + _PARTITION + fill(template, stage=q(p.stage_dir), grid_user=q(p.grid_owner),
                              partition=1 if p.partition_disks else 0, disks=calls, verify=verify,
                              grid_home=q(p.grid_home))
     listing = ", ".join("%s (%s)" % (d.device, d.label) for d in s.disks)

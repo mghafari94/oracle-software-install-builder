@@ -64,7 +64,6 @@ class Project:
     grid_home: str = ""
     inventory: str = "/u01/app/oraInventory"
     stage_dir: str = "/u01/stage"
-    configure_repo: bool = False
     iso_mount: str = "/mnt/oracle_dvd"
 
     data_dg: str = "DATA"

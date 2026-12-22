@@ -49,6 +49,16 @@ Build a single `.exe` with `build_windows.bat`.
 **Next** and the page list do not move past a page that still misses required information: the window stays there,
 says what is missing and puts the cursor in that input. **Back** is always allowed.
 
+## No internet needed
+
+The tool is made for servers without internet access. Every package manager call disables all repositories of the
+server. Packages come only from the Oracle Linux DVD and from RPM files added under **Installer files**.
+
+The DVD is found automatically: the mount point in **Settings**, an already mounted DVD, the DVD drive, or an ISO file
+in the upload directory (**Settings** also accepts the full path of an ISO file). The DVD must match the Oracle Linux
+release of the server. If the preinstall RPM of your database release is not on the DVD, download it on a connected
+computer and add it under **Preinstall**.
+
 ## Software owners
 
 19c, 21c and 26ai are installed with one user, `oracle`, for Grid Infrastructure and the database. For 11g and 12c the

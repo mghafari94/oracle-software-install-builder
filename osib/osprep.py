@@ -1,7 +1,7 @@
 """Operating system preparation."""
 from __future__ import annotations
 
-from . import catalog
+from . import catalog, offline
 from .config import Project, Server
 from .plan import Step
 from .shell import fill, q
@@ -44,45 +44,16 @@ if command -v timedatectl >/dev/null; then
 fi
 """
 
-_REPO = r"""
-if [ ! -d @@iso@@/BaseOS ]; then run mkdir -p @@iso@@; run mount -o ro /dev/sr0 @@iso@@; fi
-[ -d @@iso@@/BaseOS ] && [ -d @@iso@@/AppStream ] || die "no BaseOS/AppStream under the DVD mount point"
-cat > /etc/yum.repos.d/dgb-dvd.repo <<'REPO'
-[dgb_baseos]
-name=DVD BaseOS
-baseurl=file://@@iso@@/BaseOS/
-gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-oracle
-gpgcheck=1
-enabled=1
-
-[dgb_appstream]
-name=DVD AppStream
-baseurl=file://@@iso@@/AppStream/
-gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-oracle
-gpgcheck=1
-enabled=1
-REPO
-"""
-
-_REPO7 = r"""
-if [ ! -d @@iso@@/repodata ]; then run mkdir -p @@iso@@; run mount -o ro /dev/sr0 @@iso@@; fi
-[ -d @@iso@@/repodata ] || die "no repodata under the DVD mount point"
-cat > /etc/yum.repos.d/dgb-dvd.repo <<'REPO'
-[dgb_dvd]
-name=Oracle Linux DVD
-baseurl=file://@@iso@@/
-gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-oracle
-gpgcheck=1
-enabled=1
-REPO
-"""
-
 _PACKAGES = r"""
-pm=yum; command -v dnf >/dev/null && pm=dnf
 local_rpms=$(find @@stage@@/preinstall -maxdepth 1 -name '*.rpm' 2>/dev/null | sort)
-if [ -n "$local_rpms" ]; then run $pm install -y $local_rpms; fi
-if [ -z "$(rpm -qa '@@preinstall@@*')" ]; then run $pm install -y @@preinstall@@; fi
-run $pm install -y unzip parted psmisc
+if [ -n "$local_rpms" ]; then pm_install $local_rpms; fi
+if [ -z "$(rpm -qa '@@preinstall@@*')" ]; then
+  offline_repo
+  [ -n "$DVD" ] || die "@@preinstall@@ is not installed and no Oracle Linux DVD was found. Put the DVD in the server or give its ISO file in Settings"
+  "$pm" "${OFFLINE[@]}" list available @@preinstall@@ >/dev/null 2>&1 || die "@@preinstall@@ is not on this DVD. Download the RPM on a connected computer, add it under Installer files, Preinstall, create the plan again and run the upload step again"
+  pm_install @@preinstall@@
+fi
+for tool in unzip parted psmisc; do rpm -q $tool >/dev/null 2>&1 || pm_install $tool; done
 say "preinstall package: $(rpm -qa '@@preinstall@@*' | head -1)"
 """
 
@@ -150,13 +121,11 @@ def steps(p: Project, s: Server) -> list:
     peers = "\n".join("%s %s %s" % (x.ip, x.fqdn, x.hostname) if x.domain else "%s %s" % (x.ip, x.hostname)
                       for x in p.servers)
     body = fill(_OS, fqdn=q(s.fqdn), hosts=peers, port=p.listener_port)
-    if p.configure_repo:
-        body += fill(_REPO if p.os_major >= 8 else _REPO7, iso=p.iso_mount)
     out.append(Step("os", "Host name, hosts file, SELinux, firewall", s.role, body,
                     warning="Changes the host name of the %s server to %s and sets SELinux to permissive."
                             % (s.role, s.fqdn)))
 
-    out.append(Step("packages", "Preinstall RPM and packages", s.role, fill(
+    out.append(Step("packages", "Preinstall RPM and packages", s.role, offline.header(p) + fill(
         _PACKAGES, stage=q(p.stage_dir), preinstall=rel.preinstall)))
 
     owner = p.grid_owner if grid else p.oracle_user
