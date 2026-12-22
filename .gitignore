@@ -17,3 +17,4 @@ validation/build-*.log
 *.bak
 *.bak2
 *.ico
+!packaging/app.ico
