@@ -64,6 +64,12 @@ If the server is restarted (or the installer is killed) while a Release Update i
 **Unpack the Grid home again (repair)** to the plan. It asks for confirmation, keeps the old folder as
 `<home>.interrupted.<time>` and unzips a fresh home; the installation then continues. Delete the old folder after a successful installation.
 
+## Environment files
+
+When one user (`oracle`) owns Grid Infrastructure and the database, its home directory gets `bash_profile_grid`
+(`ORACLE_SID=+ASM`) and `bash_profile_oracle`; load one with `source`. With a separate `grid` user, each user has its
+own `.bash_profile`.
+
 ## No internet needed
 
 The tool is made for servers without internet access. Every package manager call disables all repositories of the

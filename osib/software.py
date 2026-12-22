@@ -243,6 +243,7 @@ fi
 """, dg=p.fra_dg, redundancy=redundancy, disks=disks, au=p.au_size,
             compat=", 'compatible.asm'='%s', 'compatible.rdbms'='%s'" % (_compat(p), _compat(p)))
     body = as_user(p.grid_owner, fill("""
+rm -f "$HOME/osib_grid.rsp" "$HOME/dgb_grid.rsp"      # left behind by an interrupted installation; they hold passwords
 export ORACLE_HOME=@@gh@@ ORACLE_SID=+ASM
 export PATH=$ORACLE_HOME/bin:$PATH
 if ! srvctl config listener >/dev/null 2>&1; then

@@ -78,7 +78,6 @@ ensure_user @@oracle_user@@ dba,oper,backupdba,dgdba,kmdba,racdba,asmdba,asmoper
 managed_block /etc/security/limits.d/99-oracle-limits.conf limits <<'LIMITS'
 @@limits@@
 LIMITS
-run install -d -m 775 -o @@owner@@ -g oinstall /u01 /u01/app
 @@dirs@@
 run install -d -m 755 @@stage@@
 run chmod 1777 /tmp /var/tmp
@@ -94,6 +93,20 @@ export LD_LIBRARY_PATH=$ORACLE_HOME/lib
 umask 022
 PROFILE
 run chown @@user@@:oinstall "$home/.bash_profile"
+"""
+
+
+# one owner for Grid Infrastructure and the database: one environment file per home, loaded with "source"
+_ENV_FILE = r"""
+home=$(getent passwd @@user@@ | cut -d: -f6); [ -d "$home" ] || die "no home directory for the software owner"
+managed_block "$home/@@name@@" @@name@@ <<'PROFILE'
+@@distid@@export ORACLE_BASE=@@base@@
+export ORACLE_HOME=@@home@@
+@@sid@@export PATH=$ORACLE_HOME/bin:$ORACLE_HOME/OPatch:$PATH
+export LD_LIBRARY_PATH=$ORACLE_HOME/lib
+umask 022
+PROFILE
+run chown @@user@@:oinstall "$home/@@name@@"
 """
 
 
@@ -146,11 +159,20 @@ def steps(p: Project, s: Server) -> list:
             limits += "\n" + _limits(p.grid_owner)
         dirs += [("775", p.grid_owner, p.grid_base), ("755", p.grid_owner, p.grid_home)]
     dirs.append(("775", owner, p.inventory))
-    dir_cmds = "\n".join("run install -d -m %s -o %s -g oinstall %s" % (m, q(u), q(d)) for m, u, d in dirs)
+    dir_cmds = "\n".join(["run install -d -m 775 -o %s -g oinstall /u01 /u01/app" % q(owner)]
+                         + ["run install -d -m %s -o %s -g oinstall %s" % (m, q(u), q(d)) for m, u, d in dirs])
+    if grid:        # root.sh takes over the ownership of the Grid home and its parents: never set it back
+        dir_cmds = ('if [ -e %s ]; then say "Grid Infrastructure is configured; directory owners are left as they are"'
+                    '; else\n%s\nfi' % (q(p.grid_home + "/.osib_grid_root"), dir_cmds))
     body = fill(_USERS, oracle_user=q(p.oracle_user), grid_user_cmd=grid_cmd, limits=limits, owner=q(owner),
                 dirs=dir_cmds, stage=q(p.stage_dir))
     body += fill(_PROFILE, user=q(p.oracle_user), tag="db", base=p.oracle_base, home=p.oracle_home, sid="")
     if grid and p.grid_owner != p.oracle_user:
         body += fill(_PROFILE, user=q(p.grid_owner), tag="grid", base=p.grid_base, home=p.grid_home, sid="export ORACLE_SID=+ASM\n")
+    elif grid:
+        distid = "export CV_ASSUME_DISTID=%s\n" % p.cv_assume_distid if p.cv_assume_distid else ""
+        for name, base, home, sid in (("bash_profile_grid", p.grid_base, p.grid_home, "export ORACLE_SID=+ASM\n"),
+                                      ("bash_profile_oracle", p.oracle_base, p.oracle_home, "")):
+            body += fill(_ENV_FILE, user=q(p.oracle_user), name=name, base=base, home=home, sid=sid, distid=distid)
     out.append(Step("users", "Groups, users, limits and directories", s.role, body, secrets=("os",)))
     return out

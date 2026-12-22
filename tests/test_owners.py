@@ -16,7 +16,7 @@ def test_one_user_from_19c(release):
     assert p.grid_owner == "oracle" and not p.offers_two_users
     text = scripts(p)
     assert "ensure_user grid" not in text and "run oracleasm configure -e -u oracle " in text
-    assert "profile_grid" not in text
+    assert " profile_grid <<" not in text and "bash_profile_grid" in text       # a file, not a second user
 
 
 @pytest.mark.parametrize("release", ["11.2", "12.1", "12.2"])
