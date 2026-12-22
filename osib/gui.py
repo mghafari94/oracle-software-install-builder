@@ -825,14 +825,13 @@ class MainWindow(QMainWindow):
             found.append(catalog.RELEASES[release].title)
         if majors:
             found.append("ASMLib for Oracle Linux %s" % ", ".join(map(str, majors)))
-        lines = (["Detected from your files: " + "; ".join(found)] if found else []) + ["Warning: " + w for w in warnings]
+        lines = ["Detected from your files: " + x for x in found] + ["Warning: " + w for w in warnings]
         text = "\n".join(lines)
         shown = self.detected.text().splitlines()
         self.detected.setText(text)
         self.detected.setVisible(bool(lines))
-        # what was detected is shown on the page; the log only gets a warning, and only when it is new
-        for line in lines:
-            if line.startswith("Warning: ") and line not in shown:
+        for line in lines:                              # one item per line; do not repeat one in the log
+            if line not in shown:
                 self.console.appendPlainText(line)
 
     def check_files(self) -> None:
