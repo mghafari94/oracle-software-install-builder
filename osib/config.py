@@ -127,10 +127,10 @@ class Project:
             who = s.role
             need(bool(_HOST.match(s.address)), "%s: SSH address is missing or invalid" % who)
             need(0 < s.ssh_port < 65536, "%s: SSH port is invalid" % who)
-            need(bool(_SHORT.match(s.hostname)), "%s: host name is invalid (letters, digits, -)" % who)
+            need(bool(_SHORT.match(s.hostname)), "%s: host name is missing or invalid (letters, digits, -)" % who)
             need(not s.domain or bool(_HOST.match(s.domain)), "%s: domain is invalid" % who)
             need(bool(_IP.match(s.ip)) and all(int(x) < 256 for x in s.ip.split(".") if x.isdigit()),
-                 "%s: IPv4 address is invalid" % who)
+                 "%s: IPv4 address is missing or invalid" % who)
         for label, values in (("addresses", [(s.address, s.ssh_port) for s in self.servers]),
                               ("IPv4 addresses", [s.ip for s in self.servers]),
                               ("host names", [s.hostname.lower() for s in self.servers])):

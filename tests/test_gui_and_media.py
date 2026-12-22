@@ -74,6 +74,7 @@ def test_window_builds_a_plan(monkeypatch):
     win.from_form()
     assert win.project.servers[0].disks[1].label == "FRA01" and win.project.release == "19c"
     monkeypatch.setattr(win, "validate", lambda: [])
+    monkeypatch.setattr(win, "missing", lambda: [])
     win.create_plan()
     assert win.steps.count() == len(win.plan) == 20
     win.close()
@@ -88,6 +89,7 @@ def test_tiles_navigation_and_themes(monkeypatch):
     from osib.gui import MainWindow
     app = QApplication.instance() or QApplication([])
     win = MainWindow()
+    monkeypatch.setattr(win, "missing", lambda: [])      # gating is covered in test_guide
     win.home_tiles[4].click()
     assert win.pages.currentIndex() == 4 and win.nav_buttons[4].isChecked()
     win.go(1)

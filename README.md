@@ -46,6 +46,9 @@ Build a single `.exe` with `build_windows.bat`.
 6. Build: **Create plan**, then run step by step. Steps run as detached jobs: if the connection drops, run the step
    again to re-attach. **Read progress** restores the state after a restart of the application.
 
+**Next** and the page list do not move past a page that still misses required information: the window stays there,
+says what is missing and puts the cursor in that input. **Back** is always allowed.
+
 ## What each server ends up with
 
 - Operating system prepared (host name, hosts file, preinstall package, users, limits, directories).

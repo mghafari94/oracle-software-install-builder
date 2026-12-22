@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QSplitter,
                                QSizePolicy, QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
-from . import __version__, appicon, catalog, icons, media, storage
+from . import __version__, appicon, catalog, guide, icons, media, storage
 from .build import build_plan
 from .config import ASM, FS, MAX_SERVERS, Disk, Project, Server, password_error
 from .runner import Runner, StepError
@@ -199,6 +199,12 @@ class MainWindow(QMainWindow):
         body.setContentsMargins(14, 12, 14, 8)
         shell.addLayout(body, 1)
         body.addWidget(self._credentials())
+        self.blocker = QLabel()
+        self.blocker.setObjectName("warn_box")
+        self.blocker.setWordWrap(True)
+        self.blocker.hide()
+        body.addWidget(self.blocker)
+        self.marked = None
 
         self.pages = QStackedWidget()
         for make in (self._page_home, self._page_release, self._page_servers, self._page_media,
@@ -220,11 +226,11 @@ class MainWindow(QMainWindow):
 
         bar = QHBoxLayout()
         bar.addStretch()
-        bar.addWidget(button("Back", lambda: self.go(max(0, self.pages.currentIndex() - 1))))
-        bar.addWidget(button("Next", lambda: self.go(min(len(NAV) - 1, self.pages.currentIndex() + 1)), True))
+        bar.addWidget(button("Back", lambda: self.navigate(max(0, self.pages.currentIndex() - 1))))
+        bar.addWidget(button("Next", lambda: self.navigate(min(len(NAV) - 1, self.pages.currentIndex() + 1)), True))
         body.addLayout(bar)
         for n in range(len(NAV)):
-            QShortcut(QKeySequence("Ctrl+%d" % (n + 1)), self, activated=lambda i=n: self.go(i))
+            QShortcut(QKeySequence("Ctrl+%d" % (n + 1)), self, activated=lambda i=n: self.navigate(i))
         self.statusBar().showMessage("Ready  -  Ctrl+1 to Ctrl+%d switch pages" % len(NAV))
 
     def _header(self) -> QFrame:
@@ -281,7 +287,7 @@ class MainWindow(QMainWindow):
             b.setProperty("icon_name", name)
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(lambda _=False, n=i: self.go(n))
+            b.clicked.connect(lambda _=False, n=i: self.navigate(n))
             v.addWidget(b)
             self.nav_buttons.append(b)
         v.addStretch()
@@ -350,6 +356,70 @@ class MainWindow(QMainWindow):
             b.setChecked(i == page)
         self._update_status()
 
+    # ------------------------------------------------------------ required information
+    def missing(self):
+        passwords = {role: f.password.text() for role, f in self.forms.items()}
+        return guide.problems(self.project, passwords, self.pw_asm.text(), self.pw_os.text())
+
+    def navigate(self, page: int) -> None:
+        """Move as the user asked, but never past a page that still needs something."""
+        self._unmark()
+        current = self.pages.currentIndex()
+        if page > current and self.thread is None:
+            self.from_form(quiet=True)
+            blocking = [x for x in self.missing() if x.page < page]
+            if blocking:
+                self.show_problem(blocking[0], [x for x in blocking if x.page == blocking[0].page])
+                return
+        self.go(page)
+
+    def _target_widget(self, target):
+        kind = target[0]
+        if kind == "release":
+            group = getattr(self, target[1])
+            return group.tiles[max(group.index, 0)] if group.tiles else group
+        if kind == "server":
+            return getattr(self.forms[target[1]], target[2])
+        if kind == "media":
+            return self.media[target[1]]
+        if kind == "disks":
+            table = self.tables[target[1]]
+            return table if table.rowCount() else self.discover_buttons[target[1]]
+        if kind == "field":
+            return self.fields[target[1]]
+        return {"add_server": self.add_button, "asm_password": self.pw_asm, "os_password": self.pw_os}.get(kind)
+
+    def _unmark(self) -> None:
+        self.blocker.hide()
+        if self.marked is not None:
+            try:
+                self.marked.setStyleSheet("")
+            except RuntimeError:        # the server cards were rebuilt
+                pass
+            self.marked = None
+
+    def show_problem(self, first, same_page) -> None:
+        """Open the page, say what is missing and put the cursor in the input that needs it."""
+        self.go(first.page)
+        lines = ["Required before you continue: " + first.message]
+        lines += ["- " + x.message for x in same_page[1:6]]
+        if len(same_page) > 6:
+            lines.append("- and %d more" % (len(same_page) - 6))
+        self.blocker.setText("\n".join(lines))
+        self.blocker.show()
+        widget = self._target_widget(first.target)
+        if widget is None:
+            return
+        if isinstance(widget, (QLineEdit, QSpinBox, QComboBox, QListWidget, QTableWidget, QPushButton)):
+            widget.setStyleSheet("%s { border: 2px solid %s; }" % (
+                widget.metaObject().className(), COLORS[self.theme.mode]["t1"]))
+            self.marked = widget
+        area = self.pages.currentWidget()
+        if area.widget().isAncestorOf(widget):
+            QApplication.processEvents()          # let a freshly shown page lay itself out before scrolling
+            area.ensureWidgetVisible(widget, 40, 80)
+        widget.setFocus(Qt.OtherFocusReason)
+
     def _recolor(self, mode: str) -> None:
         for b in self.nav_buttons:
             # the selected entry has its own background, so its icon needs its own colour
@@ -395,7 +465,7 @@ class MainWindow(QMainWindow):
         self.home_tiles = {}
         for n, (page, name, glyph, text, colour) in enumerate(HOME):
             tile = Tile(name, text, glyph, colour)
-            tile.clicked.connect(lambda _=False, i=page: self.go(i))
+            tile.clicked.connect(lambda _=False, i=page: self.navigate(i))
             grid.addWidget(tile, n // 3, n % 3)
             self.home_tiles[page] = tile
         v.addLayout(grid)
@@ -521,7 +591,7 @@ class MainWindow(QMainWindow):
         """Rebuild the server cards and the disk tables from the project."""
         self._empty(self.server_grid)
         self._empty(self.disk_box)
-        self.forms, self.tables = {}, {}
+        self.forms, self.tables, self.discover_buttons = {}, {}, {}
         for n, s in enumerate(self.project.servers, 1):
             f = ServerForm(n, lambda _=False, k=n: self.remove_server(k))
             f.address.setText(s.address)
@@ -658,7 +728,9 @@ class MainWindow(QMainWindow):
 
     def _disk_card(self, number: int, role: str) -> None:
         box = Card("Server %d" % number, "disk", SERVER_COLOURS[(number - 1) % len(SERVER_COLOURS)])
-        box.body.addWidget(button("Discover disks", lambda _=False, r=role: self.discover(r)))
+        find = button("Discover disks", lambda _=False, r=role: self.discover(r))
+        box.body.addWidget(find)
+        self.discover_buttons[role] = find
         t = QTableWidget(0, 5)
         t.setHorizontalHeaderLabels(["Device", "Size", "State", "Disk group", "ASM label"])
         t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -939,6 +1011,11 @@ class MainWindow(QMainWindow):
 
     def create_plan(self) -> None:
         self.from_form()
+        self._unmark()
+        blocking = self.missing()
+        if blocking:
+            self.show_problem(blocking[0], [x for x in blocking if x.page == blocking[0].page])
+            return
         errors = self.validate()
         if errors:
             QMessageBox.warning(self, "Please fix these first", "\n".join("- " + e for e in errors))
