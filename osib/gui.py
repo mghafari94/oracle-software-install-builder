@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import html
-import re
 import os
+import re
 import sys
 import threading
 from pathlib import Path
@@ -841,8 +841,9 @@ class MainWindow(QMainWindow):
 
     def _page_disks(self) -> QWidget:
         w, v = self._page("ASM disks")
-        note = QLabel("Only empty disks can be used. The tool never wipes a disk that holds a filesystem, partitions, "
-                      "LVM or ASM data. Choose a disk group for each disk you want to give to ASM.")
+        note = QLabel("Only empty disks can be used, or disks already prepared for ASM, which keep their label. The "
+                      "tool never wipes a disk that holds a filesystem, partitions, LVM or ASM data. Choose a disk "
+                      "group for each disk you want to give to ASM.")
         note.setWordWrap(True)
         v.addWidget(note)
         self.disk_box = QVBoxLayout()
@@ -866,7 +867,8 @@ class MainWindow(QMainWindow):
         self.tables[role] = t
         self.disk_box.addWidget(box)
 
-    def _disk_row(self, role: str, device: str, size: str, state: str, usable: bool, chosen: Disk = None) -> None:
+    def _disk_row(self, role: str, device: str, size: str, state: str, usable: bool, chosen: Disk = None,
+                  prepared: str = "") -> None:
         t = self.tables[role]
         r = t.rowCount()
         t.insertRow(r)
@@ -878,14 +880,23 @@ class MainWindow(QMainWindow):
         group.addItem("(not used)", "")
         for name in ("DATA", "FRA"):
             group.addItem(name, name)
-        group.setEnabled(usable or chosen is not None)
+        group.setEnabled(usable or chosen is not None or bool(prepared))
         label = QLineEdit()
-        if chosen:
+        if prepared:
+            # the disk carries this label already: it is reused as it is, and the group follows the label's name
+            label.setText(prepared)
+            label.setReadOnly(True)
+            name = chosen.diskgroup if chosen else next((n for n in ("DATA", "FRA") if re.match(n + r"_?\d*\Z", prepared)), "")
+            if name and group.findData(name) < 0:
+                group.addItem(name, name)
+            select(group, name)
+        elif chosen:
             if group.findData(chosen.diskgroup) < 0:
                 group.addItem(chosen.diskgroup, chosen.diskgroup)
             select(group, chosen.diskgroup)
             label.setText(chosen.label)
-        group.currentIndexChanged.connect(lambda _=0, g=group, lab=label, ro=role: self._autolabel(ro, g, lab))
+        if not prepared:
+            group.currentIndexChanged.connect(lambda _=0, g=group, lab=label, ro=role: self._autolabel(ro, g, lab))
         t.setCellWidget(r, 3, group)
         t.setCellWidget(r, 4, label)
 
@@ -930,8 +941,14 @@ class MainWindow(QMainWindow):
             found, major = result
             self._server_reports_os(role, major)
             self.tables[role].setRowCount(0)
+            # after a restart the device names may have changed: a prepared disk is matched by its label
+            by_label = {d.label: d for d in server.disks}
+            labelled = {d.label for d in found}
             for d in found:
-                self._disk_row(role, d.device, "%.0f GB" % (d.size / 1024 ** 3), d.state, d.blank, chosen.get(d.device))
+                saved = by_label.get(d.label) if d.label else chosen.get(d.device)
+                if not d.label and saved is not None and saved.label in labelled:
+                    saved = None
+                self._disk_row(role, d.device, "%.0f GB" % (d.size / 1024 ** 3), d.state, d.blank, saved, d.label)
 
         self._start(work, done)
 

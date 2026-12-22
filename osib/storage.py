@@ -14,6 +14,15 @@ from .shell import fill, q
 DISCOVER = r"""
 lsblk -b -p -n -P -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT,PKNAME,MODEL,SERIAL | sed 's/^/OSIBDISK /'
 (. /etc/os-release && echo "OSIBOS $ID $VERSION_ID")
+# disks that were already prepared for ASM: ASMLib labels, then the names given by udev rules
+if command -v oracleasm >/dev/null 2>&1; then
+  lsblk -p -n -l -o NAME,TYPE | awk '$2 == "disk" || $2 == "part" || $2 == "mpath" {print $1}' | sort -u | while read -r d; do
+    l=$(oracleasm querydisk "$d" 2>/dev/null | sed -n 's/.*marked an ASM disk[^"]*"\([^"]*\)".*/\1/p')
+    [ -n "$l" ] && echo "OSIBLABEL $d $l"
+  done
+fi
+for l in /dev/oracleasm/*; do [ -b "$l" ] && echo "OSIBLABEL $(readlink -f "$l") ${l##*/}"; done
+true
 """
 
 
@@ -25,6 +34,7 @@ class FoundDisk:
     serial: str
     blank: bool
     state: str
+    label: str = ""              # ASM label it already carries (on the disk or on its only partition)
 
 
 def parse_os(output: str) -> int:
@@ -39,22 +49,37 @@ def parse_discovery(output: str) -> List[FoundDisk]:
     for line in output.splitlines():
         if line.startswith("OSIBDISK "):
             rows.append(dict(t.split("=", 1) for t in shlex.split(line[8:]) if "=" in t))
-    parents = {r.get("PKNAME") for r in rows if r.get("PKNAME")}
+    labels = {x[1]: x[2] for x in (line.split() for line in output.splitlines()) if len(x) == 3 and x[0] == "OSIBLABEL"}
+    children: dict = {}
+    for r in rows:
+        if r.get("PKNAME"):
+            children.setdefault(r["PKNAME"], {})[r.get("NAME", "")] = r
     found, seen = [], set()
     for r in rows:
         name = r.get("NAME", "")
         if r.get("TYPE") not in ("disk", "mpath") or name in seen:
             continue
         seen.add(name)
+        parts = children.get(name, {})
+        # prepared for ASM: the label is on the disk itself, or on its single partition; nothing is mounted
+        target, label = r, labels.get(name, "") if not parts else ""
+        if len(parts) == 1:
+            child, row = next(iter(parts.items()))
+            if row.get("TYPE") == "part" and child not in children:
+                target, label = row, labels.get(child, "")
+        if r.get("MOUNTPOINT") or target.get("MOUNTPOINT"):
+            label = ""
         state = ""
         if r.get("MOUNTPOINT"):
             state = "mounted at %s" % r["MOUNTPOINT"]
+        elif label:
+            state = "ASM disk %s, already prepared" % label
         elif r.get("FSTYPE"):
             state = "has %s signature" % r["FSTYPE"]
-        elif name in parents:
+        elif parts:
             state = "has partitions or holders"
         found.append(FoundDisk(name, int(r.get("SIZE") or 0), r.get("MODEL", "").strip(),
-                               r.get("SERIAL", "").strip(), not state, state or "empty"))
+                               r.get("SERIAL", "").strip(), not state, state or "empty", label))
     return found
 
 
