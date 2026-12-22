@@ -13,6 +13,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QListView, QComboBox, QFileDialog, QFormLayout, QFrame, QGridLayout, 
                                QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QSplitter,
+                               QStyledItemDelegate, QStyleOptionViewItem,
                                QSizePolicy, QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from . import __version__, appicon, catalog, guide, icons, media, storage
@@ -75,6 +76,16 @@ def spin(low: int, high: int, value: int) -> QSpinBox:
     s.setRange(low, high)
     s.setValue(value)
     return s
+
+
+class FileDelegate(QStyledItemDelegate):
+    """A chosen file on two lines, its name and then its folder; the item itself keeps the full path."""
+
+    def initStyleOption(self, option, index) -> None:
+        super().initStyleOption(option, index)
+        folder, name = os.path.split(index.data() or "")
+        option.text = name + "\u2028" + folder
+        option.features |= QStyleOptionViewItem.HasDisplay
 
 
 class Worker(QObject):
@@ -696,6 +707,10 @@ class MainWindow(QMainWindow):
         for n, ((kind, label), colour) in enumerate(zip(media.KINDS.items(), ("t5", "t2", "t3", "t4", "t6", "t1"))):
             card = Card(label, "files", colour)
             lst = QListWidget()
+            lst.setItemDelegate(FileDelegate(lst))
+            lst.setTextElideMode(Qt.ElideMiddle)
+            lst.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            lst.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
             lst.setFixedHeight(64)
             self.media[kind] = lst
             card.body.addWidget(lst)
@@ -733,6 +748,7 @@ class MainWindow(QMainWindow):
                 self.media[box].clear()        # 11.2 comes as several zips; later releases as one
             if not self.media[box].findItems(path, Qt.MatchExactly):
                 self.media[box].addItem(path)
+                self.media[box].item(self.media[box].count() - 1).setToolTip(path)
         self.apply_detection(["not recognised, add it with the button of its box: " + n for n in unknown])
 
     def _files(self) -> dict:
@@ -768,9 +784,11 @@ class MainWindow(QMainWindow):
         if majors:
             found.append("ASMLib for Oracle Linux %s" % ", ".join(map(str, majors)))
         lines = (["Detected from your files: " + "; ".join(found)] if found else []) + ["Warning: " + w for w in warnings]
-        self.detected.setText("\n".join(lines))
+        text = "\n".join(lines)
+        changed = text != self.detected.text()          # do not repeat the same message in the log
+        self.detected.setText(text)
         self.detected.setVisible(bool(lines))
-        if lines:
+        if lines and changed:
             self.console.appendPlainText("\n".join(lines))
 
     def check_files(self) -> None:
