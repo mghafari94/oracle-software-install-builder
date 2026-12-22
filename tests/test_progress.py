@@ -1,0 +1,60 @@
+"""The step list says what is completed and stays on the step that runs or comes next."""
+from PySide6.QtWidgets import QApplication
+
+from osib.build import build_plan
+
+from .matrix import project
+
+
+def window():
+    assert QApplication.instance() or QApplication([])
+    from osib.gui import MainWindow
+    w = MainWindow()
+    w.plan = build_plan(project(release="26ai", os_major=9, count=1))
+    w.status = {}
+    w._fill_steps()
+    return w
+
+
+def test_marks_follow_the_progress():
+    w = window()
+    first, second, third = (s.key for s in w.plan[:3])
+    assert w.steps.currentRow() == 0 and "Current step" in w.steps.item(0).text()
+    w._set_step(first, "done")
+    w._set_step(second, "running")
+    assert "Completed" in w.steps.item(0).text() and "Running" in w.steps.item(1).text()
+    assert w.steps.currentRow() == 1
+    w._set_step(second, "failed")
+    assert "Failed" in w.steps.item(1).text() and w.steps.currentRow() == 1
+    w._set_step(second, "done")
+    assert w.steps.currentRow() == 2 and w.stats["next"].value.text().startswith("3 of %d" % len(w.plan))
+    for s in w.plan[2:]:
+        w._set_step(s.key, "done")
+    assert w.stats["next"].value.text() == "All steps completed"
+    w.close()
+
+
+def test_running_steps_report_from_the_worker_thread(monkeypatch):
+    w = window()
+    seen = []
+
+    class FakeRunner:
+        def done(self, step):
+            return False
+
+        def run(self, step):
+            seen.append(step.key)
+
+    monkeypatch.setattr(w, "_runner", lambda log: FakeRunner())
+    monkeypatch.setattr(w, "_confirm", lambda steps: True)
+    w._execute(w.plan[:2])
+    app = QApplication.instance()
+    for _ in range(500):
+        app.processEvents()
+        if w.thread is None:
+            break
+        w.thread.wait(10)
+    app.processEvents()
+    assert seen == [s.key for s in w.plan[:2]]
+    assert w.steps.currentRow() == 2 and "Completed" in w.steps.item(1).text()
+    w.close()

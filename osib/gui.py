@@ -7,8 +7,8 @@ import threading
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QSettings, Qt, QThread, Signal
-from PySide6.QtGui import QFont, QIcon, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QGridLayout, 
+from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QListView, QComboBox, QFileDialog, QFormLayout, QFrame, QGridLayout, 
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QSplitter,
                                QSizePolicy, QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
@@ -157,6 +157,8 @@ class ServerForm(Card):
 
 
 class MainWindow(QMainWindow):
+    step_changed = Signal(str, str)       # step key, state; sent by the thread that runs the steps
+
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Oracle Software Install Builder %s" % __version__)
@@ -171,6 +173,7 @@ class MainWindow(QMainWindow):
         self.tables: dict = {}
         self.plan = []
         self.status: dict = {}
+        self.step_changed.connect(self._set_step)
         self.thread = None
         self.transport = None
         self.adjusting = False        # True while impossible choices are being moved away from
@@ -429,6 +432,8 @@ class MainWindow(QMainWindow):
             pair.addPixmap(icons.pixmap(name, 20, c["rail_sel_text"]), QIcon.Normal, QIcon.On)
             b.setIcon(pair)
         recolor(self, mode)
+        if getattr(self, "plan", None):
+            self._fill_steps()
 
     def _update_status(self) -> None:
         """Small badges on the home tiles and the counters of the build page."""
@@ -443,11 +448,15 @@ class MainWindow(QMainWindow):
                   5: "port %d" % p.listener_port, 6: "%d / %d done" % (done, len(self.plan)) if self.plan else ""}
         for page, tile in self.home_tiles.items():
             tile.set_status(badges[page])
-        todo = next((s for s in self.plan if self.status.get(s.key) != "done"), None)
+        current = self._current_step()
         self.stats["total"].set_value(len(self.plan))
         self.stats["done"].set_value(done)
         self.stats["failed"].set_value(failed)
-        self.stats["next"].set_value(todo.title if todo else "-")
+        if current >= 0:
+            text = "%d of %d: %s" % (current + 1, len(self.plan), self.plan[current].title)
+        else:
+            text = "All steps completed" if self.plan else "-"
+        self.stats["next"].set_value(text)
 
     # ------------------------------------------------------------ pages
     def _page(self, heading: str):
@@ -925,7 +934,7 @@ class MainWindow(QMainWindow):
         stats.setSpacing(12)
         self.stats = {}
         for key, label, colour, stretch in (("total", "Steps in plan", "t5", 1), ("done", "Done", "t3", 1),
-                                            ("failed", "Failed", "t1", 1), ("next", "Next step", "t2", 3)):
+                                            ("failed", "Failed", "t1", 1), ("next", "Current step", "t2", 3)):
             self.stats[key] = StatTile(label, colour, small=key == "next")
             stats.addWidget(self.stats[key], stretch)
         v.addLayout(stats)
@@ -945,13 +954,17 @@ class MainWindow(QMainWindow):
         v.addLayout(top)
         split = QSplitter(Qt.Horizontal)
         self.steps = QListWidget()
+        self.steps.setWordWrap(True)          # long titles wrap, so the state at the end stays visible
+        self.steps.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.steps.setResizeMode(QListView.Adjust)
+        self.steps.setSpacing(2)
         self.steps.currentRowChanged.connect(self._preview)
         self.preview = QPlainTextEdit()
         self.preview.setObjectName("code")
         self.preview.setReadOnly(True)
         split.addWidget(self.steps)
         split.addWidget(self.preview)
-        split.setSizes([380, 520])
+        split.setSizes([470, 430])
         split.setMinimumHeight(300)
         v.addWidget(split, 1)
         return w
@@ -1080,16 +1093,48 @@ class MainWindow(QMainWindow):
         self.status = {}
         self._fill_steps()
 
+    def _current_step(self) -> int:
+        """Row of the step that is running, else of the one that failed, else of the next one; -1 when all are done."""
+        states = [self.status.get(s.key) for s in self.plan]
+        for wanted in ("running", "failed"):
+            if wanted in states:
+                return states.index(wanted)
+        return next((i for i, state in enumerate(states) if state != "done"), -1)
+
+    def _set_step(self, key: str, state: str) -> None:
+        self.status[key] = state
+        self._fill_steps()
+
     def _fill_steps(self) -> None:
-        row = self.steps.currentRow()
         self.steps.clear()
-        marks = {"done": "[done]", "failed": "[failed]", "running": "[running]"}
-        for i, s in enumerate(self.plan, 1):
-            item = QListWidgetItem("%2d. %-9s %s %s" % (i, s.role, s.title, marks.get(self.status.get(s.key), "")))
+        colours = COLORS[self.theme.mode]
+        current = self._current_step()
+        for i, s in enumerate(self.plan):
+            state = self.status.get(s.key)
+            if state == "done":
+                sign, word, ink = "\u2714", "Completed", colours["t3"]
+            elif state == "running":
+                sign, word, ink = "\u25b6", "Running...", colours["t2"]
+            elif state == "failed":
+                sign, word, ink = "\u2716", "Failed", colours["t1"]
+            elif i == current:
+                sign, word, ink = "\u25b6", "Current step", colours["t2"]
+            else:
+                sign, word, ink = "\u2003", "", colours["muted"]
+            text = "%s %2d. %-9s %s" % (sign, i + 1, s.role, s.title)
+            item = QListWidgetItem(text + ("  -  " + word if word else ""))
+            item.setForeground(QBrush(QColor(ink)))
+            if i == current:
+                font = item.font()
+                font.setBold(True)
+                item.setFont(font)
+                item.setBackground(QBrush(QColor(colours["rail_sel"])))
             if s.warning:
                 item.setToolTip(s.warning)
             self.steps.addItem(item)
-        self.steps.setCurrentRow(max(row, 0))
+        if self.plan:
+            self.steps.setCurrentRow(current if current >= 0 else len(self.plan) - 1)
+            self.steps.scrollToItem(self.steps.currentItem(), QAbstractItemView.PositionAtCenter)
         self._update_status()
 
     def _preview(self, row: int) -> None:
@@ -1175,11 +1220,12 @@ class MainWindow(QMainWindow):
             runner = self._runner(log)
             for s in steps:
                 if len(steps) > 1 and runner.done(s):
-                    self.status[s.key] = "done"
+                    self.step_changed.emit(s.key, "done")
                     continue
                 current["step"] = s
+                self.step_changed.emit(s.key, "running")
                 runner.run(s)
-                self.status[s.key] = "done"
+                self.step_changed.emit(s.key, "done")
 
         def done(_) -> None:
             self._fill_steps()
