@@ -1,0 +1,84 @@
+# Oracle Software Install Builder
+
+A Windows desktop application that prepares Oracle Linux servers over SSH and installs Grid Infrastructure
+(Oracle Restart), ASM disk groups and the Oracle database software. It stops at **software only**: no database is
+created and Data Guard is not configured. Use DG Builder, a separate application, for the standby and Data Guard.
+
+## Status: please read first
+
+Version 1.0.0 has **not** been run against a real Oracle installer or a real Oracle Linux server.
+
+| Checked | How |
+|---|---|
+| Generated bash for the supported release / storage / disk-method combinations | `bash -n` and `shellcheck` |
+| Software install steps, response files, the detached job runner, resumable upload | executed against stub Oracle programs |
+| ASMLib package detection, including nested zips | real ASMLib zip files |
+| **Not checked** | real installers, real disks (ASMLib, udev, ASMFD), real SSH, the Windows build, use together with DG Builder |
+
+Use it on disposable lab virtual machines with snapshots. Test order: **19c on Oracle Linux 8, ASM with ASMLib**.
+Read each script in the preview pane before you run it.
+
+## Run
+
+    py -m pip install -r requirements.txt
+    py run.py
+
+Build a single `.exe` with `build_windows.bat`.
+
+## What you need
+
+- One or more (up to 8) x86_64 Oracle Linux servers reachable over SSH as `root`.
+- A package repository on each server, or the DVD option on the Settings page.
+- At least 8 GB RAM and empty disks for Grid + ASM, 2 GB swap, 30 GB free for the software.
+- Installer zips on your computer: Grid home, database home, optional OPatch and Release Update.
+- For ASMLib: the `oracleasm-support` and `oracleasmlib` packages (zip or rpm).
+
+## Workflow
+
+1. Release: version, operating system, what to install, ASM disk method.
+2. Servers: add each server. All of them get the same release, users and directories.
+3. Installer files.
+4. ASM disks: **Discover disks** on each server and assign empty disks to `DATA` / `FRA`.
+5. Settings: users, directories, redundancy, listener port, installer options.
+6. Build: **Create plan**, then run step by step. Steps run as detached jobs: if the connection drops, run the step
+   again to re-attach. **Read progress** restores the state after a restart of the application.
+
+## What each server ends up with
+
+- Operating system prepared (host name, hosts file, preinstall package, users, limits, directories).
+- With Grid + ASM: ASM disks, Oracle Restart, the listener, disk groups `DATA` and (optionally) `FRA`.
+- The database software in `ORACLE_HOME`. Without Grid, also a listener created with `netca`.
+
+## Support matrix enforced by the tool
+
+| Release | With ASM (Oracle Linux) | Software only (Oracle Linux) | ASMFD |
+|---|---|---|---|
+| 11.2 | 6, 7 | 6, 7, 8 | no |
+| 12.1 | 6, 7 | 6, 7 | OL7 and earlier |
+| 12.2 | 7 | 7, 8 | OL7 |
+| 19c | 7, 8, 9 (RU required on 9) | 7, 8, 9 | OL7, OL8 with a kernel older than 5.14 |
+| 21c | 7, 8 | 7, 8 | OL7, OL8 with a kernel older than 5.14 |
+| 26ai | 8, 9 | 8, 9 | no (desupported) |
+
+The application offers Oracle Linux 7, 8 and 9. Releases older than 19c are the least reviewed part.
+
+## Known limits
+
+- Standalone servers only (no RAC), x86_64 only.
+- Grid Infrastructure 11.2 on Oracle Linux 7 needs patch 18370031 before `root.sh`; the tool does not apply it.
+- Disks that already have partitions or signatures are refused.
+- Release Updates are applied during installation for 19c and later only.
+
+## Safety behaviour
+
+- A disk is used only if it has no partitions, filesystem, LVM or ASM signature. Nothing is wiped.
+- Steps that change the host name or disks ask for confirmation.
+- Original configuration files are kept with the suffix `.dgb.orig`.
+- Response files containing passwords are mode 600 and removed after use.
+- Server-side state and logs are in `/var/lib/dgbuilder/<project>/<step>/`.
+
+## Tests
+
+    py -m pytest tests
+
+`tests/test_endtoend.py` runs only as root on a disposable Linux machine with `DGB_STUB_TESTS=1`.

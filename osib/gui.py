@@ -1,0 +1,1032 @@
+"""Desktop user interface (PySide6)."""
+from __future__ import annotations
+
+import os
+import sys
+import threading
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QSettings, Qt, QThread, Signal
+from PySide6.QtGui import QFont, QIcon, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QGridLayout, 
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
+                               QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QSplitter,
+                               QSizePolicy, QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
+
+from . import __version__, catalog, icons, media, storage
+from .build import build_plan
+from .config import ASM, FS, MAX_SERVERS, Disk, Project, Server, password_error
+from .runner import Runner, StepError
+from .shell import PREAMBLE
+from .theme import COLORS, ThemeController
+from .tiles import Card, StatTile, Tile, TileGroup, logo_pixmap, recolor
+from .transport import Cancelled, SshTransport, TransportError
+
+APP_DIR = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "OracleSoftwareInstallBuilder"
+# page: (rail label, icon)
+NAV = (("Home", "home"), ("1  Release", "database"), ("2  Servers", "server"), ("3  Installer files", "files"),
+       ("4  ASM disks", "disk"), ("5  Settings", "profile"), ("6  Build", "build"))
+# home tiles: (page, title, icon, text, colour)
+HOME = ((1, "Release", "database", "Version, Oracle Linux, storage and disk method", "t1"),
+        (2, "Servers", "server", "One or more servers: addresses and names", "t2"),
+        (3, "Installer files", "files", "Grid, database, patch and ASMLib zips", "t3"),
+        (4, "ASM disks", "disk", "Find empty disks and assign disk groups", "t4"),
+        (5, "Settings", "profile", "Users, directories, ASM and installer options", "t5"),
+        (6, "Build", "build", "Plan, preview and run every step", "t6"))
+VERSION_COLOURS = {"11g": "t6", "12c": "t4", "19c": "t1", "21c": "t3", "26ai": "t2"}
+VERSION_TEXT = {"11g": "11.2.0.4", "12c": "12.1 and 12.2", "19c": "Long term release",
+                "21c": "Innovation release", "26ai": "AI Database"}
+
+
+SERVER_COLOURS = ("t1", "t3", "t2", "t4", "t5", "t6")
+
+
+def title(text: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setObjectName("home_title")
+    return lab
+
+
+def button(text: str, slot, primary: bool = False) -> QPushButton:
+    b = QPushButton(text)
+    if primary:
+        b.setObjectName("primary")
+    b.clicked.connect(slot)
+    return b
+
+
+def combo(items) -> QComboBox:
+    c = QComboBox()
+    for data, label in items:
+        c.addItem(label, data)
+    return c
+
+
+def select(c: QComboBox, data) -> None:
+    i = c.findData(data)
+    if i >= 0:
+        c.setCurrentIndex(i)
+
+
+def spin(low: int, high: int, value: int) -> QSpinBox:
+    s = QSpinBox()
+    s.setRange(low, high)
+    s.setValue(value)
+    return s
+
+
+class Worker(QObject):
+    """Runs one callable in a thread; the callable receives a log function."""
+    line = Signal(str)
+    finished = Signal(object, str)          # result, error text
+
+    def __init__(self, fn) -> None:
+        super().__init__()
+        self.fn = fn
+
+    def run(self) -> None:
+        try:
+            self.finished.emit(self.fn(self.line.emit), "")
+        except Cancelled:
+            self.finished.emit(None, "Cancelled. A job already started on a server keeps running there.")
+        except (StepError, TransportError, ValueError, OSError) as exc:
+            self.finished.emit(None, str(exc))
+        except Exception as exc:  # noqa: BLE001 - never lose an error silently in a thread
+            self.finished.emit(None, "%s: %s" % (type(exc).__name__, exc))
+
+
+class HostKeyAsker(QObject):
+    """Lets the SSH thread ask the user (in the GUI thread) whether to trust a host key."""
+    ask = Signal(str, str)
+
+    def __init__(self, parent) -> None:
+        super().__init__(parent)
+        self._event = threading.Event()
+        self._answer = False
+        self.ask.connect(self._show, Qt.QueuedConnection)
+
+    def _show(self, host: str, fingerprint: str) -> None:
+        self._answer = QMessageBox.question(
+            self.parent(), "Unknown SSH host key",
+            "First connection to %s.\n\nFingerprint: %s\n\nTrust this server?" % (host, fingerprint)
+        ) == QMessageBox.Yes
+        self._event.set()
+
+    def __call__(self, host: str, fingerprint: str) -> bool:
+        self._event.clear()
+        self.ask.emit(host, fingerprint)
+        self._event.wait(300)
+        return self._answer
+
+
+class ServerForm(Card):
+    def __init__(self, number: int, remove) -> None:
+        super().__init__("Server %d" % number, "server", SERVER_COLOURS[(number - 1) % len(SERVER_COLOURS)])
+        f = QFormLayout()
+        self.body.addLayout(f)
+        self.address = QLineEdit()
+        self.port = spin(1, 65535, 22)
+        self.auth = combo([("password", "root password"), ("key", "private key file")])
+        self.password = QLineEdit()
+        self.password.setEchoMode(QLineEdit.Password)
+        self.password.setPlaceholderText("Kept in memory only")
+        self.key = QLineEdit()
+        self.hostname = QLineEdit()
+        self.domain = QLineEdit()
+        self.ip = QLineEdit()
+        browse = button("...", self._browse)
+        key_row = QHBoxLayout()
+        key_row.addWidget(self.key)
+        key_row.addWidget(browse)
+        f.addRow("SSH address", self.address)
+        f.addRow("SSH port", self.port)
+        f.addRow("Sign in with", self.auth)
+        f.addRow("Password / passphrase", self.password)
+        f.addRow("Key file", key_row)
+        f.addRow("Host name to set", self.hostname)
+        f.addRow("Domain (optional)", self.domain)
+        f.addRow("IPv4 address", self.ip)
+        f.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        self.remove = button("Remove this server", remove)
+        self.body.addWidget(self.remove)
+
+    def _browse(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Private key")
+        if path:
+            self.key.setText(path)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle("Oracle Software Install Builder %s" % __version__)
+        self.setWindowIcon(QIcon(logo_pixmap()))
+        self.resize(1240, 900)
+        self.setMinimumSize(1040, 700)
+        self.project = Project()
+        self.forms: dict = {}
+        self.tables: dict = {}
+        self.plan = []
+        self.status: dict = {}
+        self.thread = None
+        self.transport = None
+        self.asker = HostKeyAsker(self)
+        self.theme = ThemeController(QApplication.instance(), QSettings("OracleSoftwareInstallBuilder", "OracleSoftwareInstallBuilder"))
+        self._build_ui()
+        self.theme.changed.connect(self._recolor)
+        self.to_form()
+        self._recolor(self.theme.mode)
+        self.go(0)
+
+    # ------------------------------------------------------------ frame
+    def _build_ui(self) -> None:
+        central = QWidget()
+        central.setObjectName("central")
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(self._header())
+        shell = QHBoxLayout()
+        shell.setSpacing(0)
+        root.addLayout(shell, 1)
+        shell.addWidget(self._rail())
+        body = QVBoxLayout()
+        body.setContentsMargins(14, 12, 14, 8)
+        shell.addLayout(body, 1)
+        body.addWidget(self._credentials())
+
+        self.pages = QStackedWidget()
+        for make in (self._page_home, self._page_release, self._page_servers, self._page_media,
+                     self._page_disks, self._page_settings, self._page_build):
+            area = QScrollArea()
+            area.setWidgetResizable(True)
+            page = make()
+            page.setAutoFillBackground(False)
+            area.viewport().setAutoFillBackground(False)
+            area.setWidget(page)
+            page.setAutoFillBackground(False)
+            self.pages.addWidget(area)
+        split = QSplitter(Qt.Vertical)
+        split.addWidget(self.pages)
+        split.addWidget(self._log_panel())
+        split.setSizes([620, 170])
+        split.setCollapsible(0, False)
+        body.addWidget(split, 1)
+
+        bar = QHBoxLayout()
+        bar.addStretch()
+        bar.addWidget(button("Back", lambda: self.go(max(0, self.pages.currentIndex() - 1))))
+        bar.addWidget(button("Next", lambda: self.go(min(len(NAV) - 1, self.pages.currentIndex() + 1)), True))
+        body.addLayout(bar)
+        for n in range(len(NAV)):
+            QShortcut(QKeySequence("Ctrl+%d" % (n + 1)), self, activated=lambda i=n: self.go(i))
+        self.statusBar().showMessage("Ready  -  Ctrl+1 to Ctrl+%d switch pages" % len(NAV))
+
+    def _header(self) -> QFrame:
+        header = QFrame()
+        header.setObjectName("header")
+        h = QHBoxLayout(header)
+        h.setContentsMargins(18, 10, 18, 10)
+        h.setSpacing(12)
+        logo = QLabel()
+        logo.setPixmap(logo_pixmap())
+        logo.setScaledContents(True)
+        logo.setFixedSize(44, 44)
+        h.addWidget(logo)
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        t = QLabel("Oracle Software Install Builder")
+        t.setObjectName("title")
+        sub = QLabel("Grid Infrastructure, ASM and database software only")
+        sub.setObjectName("subtitle")
+        names.addWidget(t)
+        names.addWidget(sub)
+        h.addLayout(names)
+        h.addStretch()
+        h.addWidget(button("Open project...", self.load))
+        h.addWidget(button("Save project...", self.save))
+        self.theme_choice = QComboBox()
+        self.theme_choice.addItems(["System", "Light", "Dark"])
+        self.theme_choice.setCurrentText(self.theme.preference.title())
+        self.theme_choice.setToolTip("Follow the system appearance or force Light or Dark.")
+        self.theme_choice.currentTextChanged.connect(lambda v: self.theme.set_preference(v.lower()))
+        h.addWidget(self.theme_choice)
+        native = QCheckBox("System controls")
+        native.setToolTip("Use this computer's own control style. Turn off for the built-in Fluent style.")
+        native.setChecked(self.theme.native)
+        native.toggled.connect(self.theme.set_native)
+        native.setVisible(self.theme.native_available())
+        h.addWidget(native)
+        return header
+
+    def _rail(self) -> QFrame:
+        rail = QFrame()
+        rail.setObjectName("rail")
+        rail.setFixedWidth(226)
+        v = QVBoxLayout(rail)
+        v.setContentsMargins(10, 12, 10, 12)
+        v.setSpacing(4)
+        head = QLabel("WORKFLOW")
+        head.setObjectName("railhead")
+        v.addWidget(head)
+        self.nav_buttons = []
+        for i, (label, name) in enumerate(NAV):
+            b = QPushButton(label)
+            b.setObjectName("nav")
+            b.setProperty("icon_name", name)
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, n=i: self.go(n))
+            v.addWidget(b)
+            self.nav_buttons.append(b)
+        v.addStretch()
+        return rail
+
+    def _credentials(self) -> QFrame:
+        creds = QFrame()
+        creds.setObjectName("creds")
+        v = QVBoxLayout(creds)
+        v.setContentsMargins(12, 8, 12, 8)
+        v.setSpacing(6)
+
+        def secret(hint: str) -> QLineEdit:
+            e = QLineEdit()
+            e.setEchoMode(QLineEdit.Password)
+            e.setPlaceholderText(hint)
+            e.setToolTip(hint + ". Kept in memory only, never saved.")
+            return e
+
+        self.pw_asm = secret("SYSASM and ASMSNMP password")
+        self.pw_os = secret("New OS users password (optional)")
+        top = QHBoxLayout()
+        for label, field in (("ASM", self.pw_asm), ("OS users", self.pw_os)):
+            top.addWidget(QLabel(label))
+            top.addWidget(field, 1)
+        v.addLayout(top)
+        return creds
+
+    def _log_panel(self) -> QWidget:
+        panel = QWidget()
+        v = QVBoxLayout(panel)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(4)
+        self.console = QPlainTextEdit()
+        self.console.setObjectName("log")
+        self.console.setReadOnly(True)
+        self.console.setMaximumBlockCount(20000)
+        head = QHBoxLayout()
+        lab = QLabel("Activity log")
+        lab.setObjectName("card_title")
+        toggle = QToolButton()
+        toggle.setObjectName("disclosure")
+        toggle.setCheckable(True)
+        head.addWidget(lab)
+        head.addStretch()
+        head.addWidget(button("Clear", self.console.clear))
+        head.addWidget(toggle)
+        v.addLayout(head)
+        v.addWidget(self.console, 1)
+
+        def toggled(on: bool) -> None:
+            self.console.setVisible(on)
+            toggle.setText("Hide \u25BE" if on else "Show \u25B8")
+            panel.setMaximumHeight(16777215 if on else 40)
+
+        toggle.toggled.connect(toggled)
+        toggle.setChecked(True)
+        toggled(True)
+        return panel
+
+    def go(self, page: int) -> None:
+        if self.thread is None:
+            self.from_form(quiet=True)
+        self.pages.setCurrentIndex(page)
+        for i, b in enumerate(self.nav_buttons):
+            b.setChecked(i == page)
+        self._update_status()
+
+    def _recolor(self, mode: str) -> None:
+        for b in self.nav_buttons:
+            b.setIcon(icons.icon(b.property("icon_name"), COLORS[mode]["rail_text"], 20))
+        recolor(self, mode)
+
+    def _update_status(self) -> None:
+        """Small badges on the home tiles and the counters of the build page."""
+        p = self.project
+        servers = sum(bool(s.address) for s in p.servers)
+        files = sum(len(v) for v in p.media.values())
+        disks = sum(len(s.disks) for s in p.servers)
+        done = sum(self.status.get(s.key) == "done" for s in self.plan)
+        failed = sum(self.status.get(s.key) == "failed" for s in self.plan)
+        badges = {1: "%s on OL%s" % (p.release, p.os_major), 2: "%d of %d" % (servers, len(p.servers)) if servers else "",
+                  3: "%d file(s)" % files if files else "", 4: "%d disk(s)" % disks if disks else "",
+                  5: "port %d" % p.listener_port, 6: "%d / %d done" % (done, len(self.plan)) if self.plan else ""}
+        for page, tile in self.home_tiles.items():
+            tile.set_status(badges[page])
+        todo = next((s for s in self.plan if self.status.get(s.key) != "done"), None)
+        self.stats["total"].set_value(len(self.plan))
+        self.stats["done"].set_value(done)
+        self.stats["failed"].set_value(failed)
+        self.stats["next"].set_value(todo.title if todo else "-")
+
+    # ------------------------------------------------------------ pages
+    def _page(self, heading: str):
+        w = QWidget()
+        w.setObjectName("central")
+        v = QVBoxLayout(w)
+        v.setContentsMargins(4, 4, 8, 4)
+        v.setSpacing(12)
+        v.addWidget(title(heading))
+        return w, v
+
+    def _page_home(self) -> QWidget:
+        w, v = self._page("What do you want to do?")
+        grid = QGridLayout()
+        grid.setSpacing(14)
+        self.home_tiles = {}
+        for n, (page, name, glyph, text, colour) in enumerate(HOME):
+            tile = Tile(name, text, glyph, colour)
+            tile.clicked.connect(lambda _=False, i=page: self.go(i))
+            grid.addWidget(tile, n // 3, n % 3)
+            self.home_tiles[page] = tile
+        v.addLayout(grid)
+        v.addStretch()
+        return w
+
+    def _page_release(self) -> QWidget:
+        w, v = self._page("Which Oracle release do you want to install?")
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.cards = {}
+        for card in catalog.CARDS:
+            b = Tile(card, VERSION_TEXT[card], "", VERSION_COLOURS[card], big=True)
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, c=card: self._pick_card(c))
+            self.cards[card] = b
+            row.addWidget(b, 1)
+        v.addLayout(row)
+
+        def section(label: str, group: TileGroup) -> TileGroup:
+            head = QLabel(label)
+            head.setObjectName("card_title")
+            v.addWidget(head)
+            v.addWidget(group)
+            return group
+
+        self.release = section("Exact release", TileGroup("t1", "database"))
+        self.os_major = section("Operating system", TileGroup("t2", "server", [
+            (7, "Oracle Linux 7", "ASMLib 2"), (8, "Oracle Linux 8", "ASMLib 3"), (9, "Oracle Linux 9", "ASMLib 3")]))
+        self.storage = section("What to install", TileGroup("t5", "disk", [
+            (ASM, "Grid + ASM", "Oracle Restart, ASM disk groups and database software"), (FS, "Database software only", "No Grid Infrastructure, file system")]))
+        self.method = section("ASM disk method", TileGroup("t4", "disk", [
+            (catalog.ASMLIB, "ASMLib", "oracleasm packages from your zips"), (catalog.UDEV, "udev", "Persistent udev rules"),
+            (catalog.AFD, "ASMFD", "ASM Filter Driver")]))
+        self.partition = QCheckBox("Create one partition on each disk (recommended)")
+        v.addWidget(self.partition)
+        self.hint = QLabel()
+        self.hint.setObjectName("warn_box")
+        self.hint.setWordWrap(True)
+        v.addWidget(self.hint)
+        v.addStretch()
+        self.release.currentIndexChanged.connect(lambda _=0: self._update_hint())
+        for c in (self.os_major, self.storage, self.method):
+            c.currentIndexChanged.connect(lambda _=0: self._update_hint())
+        return w
+
+    def _pick_card(self, card: str) -> None:
+        for key, b in self.cards.items():
+            b.setChecked(key == card)
+            b.set_status("Selected" if key == card else "")
+        self.release.clear()
+        for r in sorted(catalog.releases_for_card(card), key=lambda r: r.key, reverse=True):
+            self.release.addItem(r.title, r.key)
+        self._update_hint()
+
+    def _update_hint(self) -> None:
+        rel = catalog.RELEASES.get(self.release.currentData())
+        if not rel or not hasattr(self, "hint"):
+            return
+        asm = self.storage.currentData() == ASM
+        self.method.setEnabled(asm)
+        self.partition.setEnabled(asm)
+        problems = [catalog.os_error(rel, self.os_major.currentData(), asm)]
+        if asm:
+            problems.append(catalog.method_error(rel, self.method.currentData(), self.os_major.currentData()))
+        problems = [p for p in problems if p]
+        self.hint.setText("Cannot continue: " + "\n".join(problems) if problems else rel.note)
+
+    def _page_servers(self) -> QWidget:
+        w, v = self._page("Servers")
+        self.server_grid = QGridLayout()
+        self.server_grid.setSpacing(14)
+        self.server_grid.setColumnStretch(0, 1)
+        self.server_grid.setColumnStretch(1, 1)
+        v.addLayout(self.server_grid)
+        self.add_button = button("Add server", self.add_server, True)
+        self.add_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        v.addWidget(self.add_button)
+        note = QLabel("Every server gets the same release, users, directories and disk method. "
+                      "Passwords stay in memory and are never saved.")
+        note.setObjectName("section_hint")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        v.addStretch()
+        return w
+
+    def add_server(self) -> None:
+        self.from_form()
+        if len(self.project.servers) < MAX_SERVERS:
+            self.project.servers.append(Server("server%d" % (len(self.project.servers) + 1)))
+            self._servers_changed([f.password.text() for f in self.forms.values()])
+
+    def remove_server(self, number: int) -> None:
+        self.from_form()
+        if len(self.project.servers) < 2:
+            return
+        passwords = [f.password.text() for f in self.forms.values()]
+        del self.project.servers[number - 1], passwords[number - 1]
+        for n, s in enumerate(self.project.servers, 1):
+            s.role = "server%d" % n
+        self._servers_changed(passwords)
+
+    def _servers_changed(self, passwords) -> None:
+        """A plan belongs to one list of servers, so it is dropped when the list changes."""
+        self.plan, self.status = [], {}
+        self._fill_servers()
+        for f, text in zip(self.forms.values(), passwords):
+            f.password.setText(text)
+        self._ensure_transport()
+        self._fill_steps()
+
+    @staticmethod
+    def _empty(layout) -> None:
+        while layout.count():
+            widget = layout.takeAt(0).widget()
+            if widget:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+
+    def _fill_servers(self) -> None:
+        """Rebuild the server cards and the disk tables from the project."""
+        self._empty(self.server_grid)
+        self._empty(self.disk_box)
+        self.forms, self.tables = {}, {}
+        for n, s in enumerate(self.project.servers, 1):
+            f = ServerForm(n, lambda _=False, k=n: self.remove_server(k))
+            f.address.setText(s.address)
+            f.port.setValue(s.ssh_port)
+            select(f.auth, s.auth)
+            f.key.setText(s.key_file)
+            f.hostname.setText(s.hostname)
+            f.domain.setText(s.domain)
+            f.ip.setText(s.ip)
+            f.remove.setVisible(len(self.project.servers) > 1)
+            self.forms[s.role] = f
+            self.server_grid.addWidget(f, (n - 1) // 2, (n - 1) % 2)
+            self._disk_card(n, s.role)
+            for d in s.disks:
+                self._disk_row(s.role, d.device, "", "saved", True, d)
+        self.add_button.setEnabled(len(self.project.servers) < MAX_SERVERS)
+        recolor(self, self.theme.mode)
+
+    def _page_media(self) -> QWidget:
+        w, v = self._page("Installer files on this computer")
+        note = QLabel("Files are copied to each server over SSH and verified with SHA-256. ASMLib zips may contain "
+                      "nested zips; only packages for the chosen Oracle Linux are used.")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        self.media = {}
+        grid = QGridLayout()
+        grid.setSpacing(14)
+        for n, ((kind, label), colour) in enumerate(zip(media.KINDS.items(), ("t1", "t3", "t2", "t4", "t5", "t6"))):
+            card = Card(label, "files", colour)
+            lst = QListWidget()
+            lst.setFixedHeight(64)
+            self.media[kind] = lst
+            card.body.addWidget(lst)
+            h = QHBoxLayout()
+            h.addStretch()
+            h.addWidget(button("Add...", lambda _=False, k=kind: self._add_files(k)))
+            h.addWidget(button("Clear", lambda _=False, k=kind: self.media[k].clear()))
+            card.body.addLayout(h)
+            card.follow(lst)
+            grid.addWidget(card, n // 2, n % 2)
+        v.addLayout(grid)
+        check = button("Check the files", self.check_files, True)
+        check.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        v.addWidget(check)
+        v.addStretch()
+        return w
+
+    def _add_files(self, kind: str) -> None:
+        paths, _ = QFileDialog.getOpenFileNames(self, media.KINDS[kind], "", "Zip and RPM (*.zip *.rpm)")
+        for p in paths:
+            if kind in ("grid", "opatch", "ru"):
+                self.media[kind].clear()
+            self.media[kind].addItem(p)
+
+    def check_files(self) -> None:
+        if not self.from_form():
+            return
+        errors = media.check_media(self.project)
+        QMessageBox.information(self, "Installer files", "\n".join(errors) if errors else "The files look right.")
+
+    def _page_disks(self) -> QWidget:
+        w, v = self._page("ASM disks")
+        note = QLabel("Only empty disks can be used. The tool never wipes a disk that holds a filesystem, partitions, "
+                      "LVM or ASM data. Choose a disk group for each disk you want to give to ASM.")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        self.disk_box = QVBoxLayout()
+        self.disk_box.setSpacing(12)
+        v.addLayout(self.disk_box)
+        v.addStretch()
+        return w
+
+    def _disk_card(self, number: int, role: str) -> None:
+        box = Card("Server %d" % number, "disk", SERVER_COLOURS[(number - 1) % len(SERVER_COLOURS)])
+        box.body.addWidget(button("Discover disks", lambda _=False, r=role: self.discover(r)))
+        t = QTableWidget(0, 5)
+        t.setHorizontalHeaderLabels(["Device", "Size", "State", "Disk group", "ASM label"])
+        t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        t.verticalHeader().setVisible(False)
+        t.verticalHeader().setDefaultSectionSize(40)
+        t.setMinimumHeight(190)
+        box.body.addWidget(t)
+        self.tables[role] = t
+        self.disk_box.addWidget(box)
+
+    def _disk_row(self, role: str, device: str, size: str, state: str, usable: bool, chosen: Disk = None) -> None:
+        t = self.tables[role]
+        r = t.rowCount()
+        t.insertRow(r)
+        for c, text in enumerate((device, size, state)):
+            item = QTableWidgetItem(text)
+            item.setFlags(Qt.ItemIsEnabled)
+            t.setItem(r, c, item)
+        group = QComboBox()
+        group.addItem("(not used)", "")
+        for name in ("DATA", "FRA"):
+            group.addItem(name, name)
+        group.setEnabled(usable or chosen is not None)
+        label = QLineEdit()
+        if chosen:
+            if group.findData(chosen.diskgroup) < 0:
+                group.addItem(chosen.diskgroup, chosen.diskgroup)
+            select(group, chosen.diskgroup)
+            label.setText(chosen.label)
+        group.currentIndexChanged.connect(lambda _=0, g=group, lab=label, ro=role: self._autolabel(ro, g, lab))
+        t.setCellWidget(r, 3, group)
+        t.setCellWidget(r, 4, label)
+
+    def _autolabel(self, role: str, group: QComboBox, label: QLineEdit) -> None:
+        name = group.currentData()
+        if not name:
+            label.clear()
+            return
+        used = {self.tables[role].cellWidget(r, 4).text() for r in range(self.tables[role].rowCount())
+                if self.tables[role].cellWidget(r, 4) is not label}
+        n = 1
+        while "%s%02d" % (name, n) in used:
+            n += 1
+        label.setText("%s%02d" % (name, n))
+
+    def _read_disks(self, role: str):
+        t = self.tables[role]
+        out = []
+        for r in range(t.rowCount()):
+            group = t.cellWidget(r, 3).currentData()
+            if group:
+                out.append(Disk(t.item(r, 0).text(), group, t.cellWidget(r, 4).text().strip().upper()))
+        return out
+
+    def discover(self, role: str) -> None:
+        self.from_form(quiet=True)
+        server = next(s for s in self.project.servers if s.role == role)
+        if not server.address:
+            QMessageBox.warning(self, "Discover disks", "Enter the SSH address of %s first." % role)
+            return
+        chosen = {d.device: d for d in server.disks}
+
+        def work(log):
+            from .hosts import HostCfg
+            h = HostCfg(server.address, server.ssh_port, server.auth, server.key_file, role)
+            r = self.transport.run(h, storage.DISCOVER, timeout=60)
+            if r.rc != 0:
+                raise StepError(r.out)
+            return storage.parse_discovery(r.out)
+
+        def done(found) -> None:
+            self.tables[role].setRowCount(0)
+            for d in found:
+                self._disk_row(role, d.device, "%.0f GB" % (d.size / 1024 ** 3), d.state, d.blank, chosen.get(d.device))
+
+        self._start(work, done)
+
+    def _page_settings(self) -> QWidget:
+        w, v = self._page("Settings")
+        grid = QGridLayout()
+        grid.setSpacing(14)
+        boxes = [Card("Directories and users", "files", "t2"), Card("ASM and listener", "disk", "t4"),
+                 Card("Installer options", "profile", "t3")]
+        forms = [QFormLayout() for _ in boxes]
+        for box, form in zip(boxes, forms):
+            form.setVerticalSpacing(10)
+            form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+            box.body.addLayout(form)
+            box.body.addStretch()
+        grid.addWidget(boxes[0], 0, 0, 2, 1)
+        grid.addWidget(boxes[1], 0, 1)
+        grid.addWidget(boxes[2], 1, 1)
+        self.fields = {}
+
+        def add(form, key, label, widget=None):
+            widget = widget or QLineEdit()
+            self.fields[key] = widget
+            form.addRow(label, widget)
+
+        add(forms[0], "oracle_user", "Database software owner")
+        add(forms[0], "grid_user", "Grid software owner")
+        add(forms[0], "oracle_base", "ORACLE_BASE")
+        add(forms[0], "oracle_home", "ORACLE_HOME")
+        add(forms[0], "grid_base", "Grid base")
+        add(forms[0], "grid_home", "Grid home")
+        add(forms[0], "inventory", "Inventory")
+        add(forms[0], "stage_dir", "Upload directory")
+        add(forms[1], "redundancy", "ASM redundancy", combo([(x, x) for x in ("EXTERNAL", "NORMAL", "HIGH")]))
+        add(forms[1], "au_size", "Allocation unit (MB)", combo([(x, str(x)) for x in (1, 4, 8, 16)]))
+        add(forms[1], "listener_port", "Listener port", spin(1024, 65535, 1521))
+        add(forms[2], "configure_repo", "", QCheckBox("Yum repository from the Oracle Linux DVD"))
+        add(forms[2], "iso_mount", "DVD mount point")
+        add(forms[2], "cv_assume_distid", "CV_ASSUME_DISTID")
+        add(forms[2], "ignore_prereqs", "", QCheckBox("Ignore installer prerequisite failures"))
+        v.addLayout(grid)
+        v.addStretch()
+        return w
+
+    def _page_build(self) -> QWidget:
+        w, v = self._page("Build")
+        stats = QHBoxLayout()
+        stats.setSpacing(12)
+        self.stats = {}
+        for key, label, colour, stretch in (("total", "Steps in plan", "t1", 1), ("done", "Done", "t5", 1),
+                                            ("failed", "Failed", "t6", 1), ("next", "Next step", "t3", 3)):
+            self.stats[key] = StatTile(label, colour, small=key == "next")
+            stats.addWidget(self.stats[key], stretch)
+        v.addLayout(stats)
+        self.btn_plan = button("Create plan", self.create_plan, True)
+        self.btn_refresh = button("Read progress", self.refresh_status)
+        self.btn_next = button("Run next step", self.run_next, True)
+        self.btn_all = button("Run all remaining", self.run_all)
+        self.btn_one = button("Run selected", self.run_selected)
+        self.btn_mark = button("Mark as done", self.mark_selected)
+        self.btn_cancel = button("Stop waiting", self.cancel)
+        self.btn_cancel.setObjectName("danger")
+        self.busy_off = (self.btn_plan, self.btn_refresh, self.btn_next, self.btn_all, self.btn_one, self.btn_mark)
+        top = QGridLayout()          # two rows, so the page also fits the smallest window
+        for n, b in enumerate(self.busy_off + (self.btn_cancel,)):
+            top.addWidget(b, n // 4, n % 4)
+        self.btn_cancel.setEnabled(False)
+        v.addLayout(top)
+        split = QSplitter(Qt.Horizontal)
+        self.steps = QListWidget()
+        self.steps.currentRowChanged.connect(self._preview)
+        self.preview = QPlainTextEdit()
+        self.preview.setObjectName("code")
+        self.preview.setReadOnly(True)
+        split.addWidget(self.steps)
+        split.addWidget(self.preview)
+        split.setSizes([380, 520])
+        split.setMinimumHeight(300)
+        v.addWidget(split, 1)
+        return w
+
+    # ------------------------------------------------------------ form <-> model
+    def to_form(self) -> None:
+        p = self.project
+        card = catalog.RELEASES[p.release].card
+        self._pick_card(card)
+        select(self.release, p.release)
+        select(self.os_major, p.os_major)
+        select(self.storage, p.storage)
+        select(self.method, p.asm_method)
+        self.partition.setChecked(p.partition_disks)
+        self._fill_servers()
+        for kind, lst in self.media.items():
+            lst.clear()
+            lst.addItems(p.media.get(kind, []))
+        for key, widget in self.fields.items():
+            value = getattr(p, key)
+            if isinstance(widget, QCheckBox):
+                widget.setChecked(value)
+            elif isinstance(widget, QSpinBox):
+                widget.setValue(value)
+            elif isinstance(widget, QComboBox):
+                select(widget, value)
+            else:
+                widget.setText(value)
+
+    def from_form(self, quiet: bool = False) -> bool:
+        p = self.project
+        before = (p.release, p.os_major)
+        p.release = self.release.currentData()
+        p.os_major = self.os_major.currentData()
+        p.storage = self.storage.currentData()
+        p.asm_method = self.method.currentData()
+        p.partition_disks = self.partition.isChecked()
+        for s in p.servers:
+            f = self.forms.get(s.role)
+            if f is None:
+                continue
+            s.address, s.ssh_port, s.auth = f.address.text().strip(), f.port.value(), f.auth.currentData()
+            s.key_file, s.hostname = f.key.text().strip(), f.hostname.text().strip()
+            s.domain, s.ip = f.domain.text().strip(), f.ip.text().strip()
+            s.disks = self._read_disks(s.role)
+        p.media = {k: [lst.item(i).text() for i in range(lst.count())] for k, lst in self.media.items()}
+        for key, widget in self.fields.items():
+            if isinstance(widget, QCheckBox):
+                setattr(p, key, widget.isChecked())
+            elif isinstance(widget, QSpinBox):
+                setattr(p, key, widget.value())
+            elif isinstance(widget, QComboBox):
+                setattr(p, key, widget.currentData())
+            else:
+                setattr(p, key, widget.text().strip())
+        if before != (p.release, p.os_major):
+            # homes and CV_ASSUME_DISTID follow the release
+            p.apply_release_defaults(force=True)
+            for key in ("oracle_home", "grid_home", "cv_assume_distid"):
+                self.fields[key].setText(getattr(p, key))
+        self._ensure_transport()
+        return True
+
+    def _ensure_transport(self) -> None:
+        passwords = {}
+        for s in self.project.servers:
+            f = self.forms.get(s.role)
+            if f is None:
+                continue
+            passwords["root@%s:%d" % (s.address, s.ssh_port)] = f.password.text()
+        if self.transport is None:
+            self.transport = SshTransport(passwords, known_hosts=str(APP_DIR / "known_hosts"),
+                                          confirm_hostkey=self.asker)
+        else:
+            self.transport.passwords.update(passwords)
+
+    # ------------------------------------------------------------ project files
+    def save(self) -> None:
+        self.from_form()
+        path, _ = QFileDialog.getSaveFileName(self, "Save project", self.project.name + ".json", "JSON (*.json)")
+        if path:
+            self.project.name = "".join(c for c in Path(path).stem if c.isalnum() or c in "_-")[:40] or "install_project"
+            Path(path).write_text(self.project.to_json(), encoding="utf-8")
+
+    def load(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Open project", "", "JSON (*.json)")
+        if not path:
+            return
+        try:
+            self.project = Project.from_json(Path(path).read_text(encoding="utf-8"))
+            self.to_form()
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            QMessageBox.critical(self, "Open project", "Cannot read the project: %s" % exc)
+
+    # ------------------------------------------------------------ plan and execution
+    def secrets(self):
+        return {"asm": self.pw_asm.text(), "os": self.pw_os.text()}
+
+    def validate(self):
+        p = self.project
+        errors = p.validate() + media.check_media(p)
+        if p.uses_grid:
+            err = password_error("ASM password", self.pw_asm.text())
+            if err:
+                errors.append(err)
+        if self.pw_os.text() and any(c in self.pw_os.text() for c in "\r\n:"):
+            errors.append("OS password must not contain ':' or line breaks")
+        return errors
+
+    def create_plan(self) -> None:
+        self.from_form()
+        errors = self.validate()
+        if errors:
+            QMessageBox.warning(self, "Please fix these first", "\n".join("- " + e for e in errors))
+            return
+        self.plan = build_plan(self.project)
+        self.status = {}
+        self._fill_steps()
+
+    def _fill_steps(self) -> None:
+        row = self.steps.currentRow()
+        self.steps.clear()
+        marks = {"done": "[done]", "failed": "[failed]", "running": "[running]"}
+        for i, s in enumerate(self.plan, 1):
+            item = QListWidgetItem("%2d. %-9s %s %s" % (i, s.role, s.title, marks.get(self.status.get(s.key), "")))
+            if s.warning:
+                item.setToolTip(s.warning)
+            self.steps.addItem(item)
+        self.steps.setCurrentRow(max(row, 0))
+        self._update_status()
+
+    def _preview(self, row: int) -> None:
+        if not 0 <= row < len(self.plan):
+            self.preview.clear()
+            return
+        s = self.plan[row]
+        if s.kind == "upload":
+            text = "Copy to %s:\n\n%s" % (self.project.stage_dir, "\n".join(
+                path for k in s.uploads for path in self.project.media.get(k, [])))
+        else:
+            text = "# runs as root; passwords arrive separately and are not shown\n" + PREAMBLE + s.script
+        if s.warning:
+            text = "# WARNING: %s\n\n%s" % (s.warning, text)
+        self.preview.setPlainText(text)
+
+    def _runner(self, log) -> Runner:
+        return Runner(self.project, self.transport, self._secrets, log)
+
+    def _ready(self) -> bool:
+        if not self.plan:
+            QMessageBox.information(self, "Build", "Create the plan first.")
+            return False
+        return True
+
+    def refresh_status(self) -> None:
+        if not self._ready():
+            return
+        self._ensure_transport()
+
+        def work(log):
+            runner = self._runner(log)
+            return {s.key: "done" for s in self.plan if runner.done(s)}
+
+        def done(result) -> None:
+            self.status = result
+            self._fill_steps()
+
+        self._start(work, done)
+
+    def _confirm(self, steps) -> bool:
+        warnings = ["%s: %s" % (s.title, s.warning) for s in steps if s.warning]
+        if not warnings:
+            return True
+        return QMessageBox.question(self, "Please confirm", "\n\n".join(warnings) + "\n\nContinue?",
+                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+
+    def run_next(self) -> None:
+        if self._ready():
+            pending = [s for s in self.plan if self.status.get(s.key) != "done"]
+            if pending:
+                self._execute(pending[:1])
+
+    def run_all(self) -> None:
+        if self._ready():
+            self._execute([s for s in self.plan if self.status.get(s.key) != "done"])
+
+    def run_selected(self) -> None:
+        if self._ready() and 0 <= self.steps.currentRow() < len(self.plan):
+            self._execute([self.plan[self.steps.currentRow()]])
+
+    def mark_selected(self) -> None:
+        if not (self._ready() and 0 <= self.steps.currentRow() < len(self.plan)):
+            return
+        step = self.plan[self.steps.currentRow()]
+        if QMessageBox.question(self, "Mark as done", "Skip '%s' because you did it yourself?" % step.title,
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+
+        def done(_) -> None:
+            self.status[step.key] = "done"
+            self._fill_steps()
+
+        self._start(lambda log: self._runner(log).mark_done(step), done)
+
+    def _execute(self, steps) -> None:
+        if not steps or not self._confirm(steps):
+            return
+        self._ensure_transport()
+        current = {}
+
+        def work(log):
+            runner = self._runner(log)
+            for s in steps:
+                if len(steps) > 1 and runner.done(s):
+                    self.status[s.key] = "done"
+                    continue
+                current["step"] = s
+                runner.run(s)
+                self.status[s.key] = "done"
+
+        def done(_) -> None:
+            self._fill_steps()
+
+        def failed() -> None:
+            if "step" in current:
+                self.status[current["step"].key] = "failed"
+            self._fill_steps()
+
+        self._start(work, done, failed)
+
+    def cancel(self) -> None:
+        if self.transport:
+            self.transport.cancel()
+
+    def _log(self, line: str) -> None:
+        self.console.appendPlainText(line)
+
+    def _start(self, work, on_ok, on_error=None) -> None:
+        if self.thread is not None:
+            QMessageBox.information(self, "Busy", "Wait for the current operation to finish.")
+            return
+        self._ensure_transport()
+        self._secrets = self.secrets()
+        self.transport.reset_cancel()
+        thread = QThread(self)
+        worker = Worker(work)
+        worker.moveToThread(thread)
+        self._callbacks = (on_ok, on_error)
+        thread.started.connect(worker.run)
+        worker.line.connect(self._log)
+        worker.finished.connect(self._finished)
+        self.thread, self.worker = thread, worker
+        for b in self.busy_off:
+            b.setEnabled(False)
+        self.btn_cancel.setEnabled(True)
+        thread.start()
+
+    def _finished(self, result, error: str) -> None:
+        self.thread.quit()
+        self.thread.wait()
+        self.thread = None
+        for b in self.busy_off:
+            b.setEnabled(True)
+        self.btn_cancel.setEnabled(False)
+        on_ok, on_error = self._callbacks
+        if error:
+            self._log("ERROR: " + error)
+            if on_error:
+                on_error()
+            QMessageBox.critical(self, "Operation failed", error)
+        else:
+            on_ok(result)
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt name
+        if self.thread is not None:
+            QMessageBox.information(self, "Busy", "Press 'Stop waiting' first; jobs on the servers keep running.")
+            event.ignore()
+            return
+        if self.transport:
+            self.transport.close()
+        event.accept()
+
+
+def main() -> int:
+    app = QApplication(sys.argv)
+    f = QFont()
+    f.setFamilies(["Segoe UI", "DejaVu Sans"])
+    app.setFont(f)
+    win = MainWindow()
+    win.show()
+    return app.exec()
