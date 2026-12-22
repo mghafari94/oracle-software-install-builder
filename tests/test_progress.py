@@ -116,3 +116,19 @@ def test_the_user_is_offered_the_installation_found_on_the_server(monkeypatch):
         pump(w)
     assert w.project.name == "old_name" and ran == [w.plan[3].key]
     w.close()
+
+
+def test_the_page_cannot_be_changed_while_a_step_runs(monkeypatch):
+    import threading
+    w = window()
+    release = threading.Event()
+    w.go(6)
+    w._start(lambda log: release.wait(20), lambda result: None)
+    assert not any(x.isEnabled() for x in w.locked_while_busy)
+    w.navigate(2)
+    assert w.pages.currentIndex() == 6
+    release.set()
+    for _ in range(5):
+        pump(w)
+    assert all(x.isEnabled() for x in w.locked_while_busy)
+    w.close()

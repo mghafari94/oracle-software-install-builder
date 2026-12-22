@@ -212,7 +212,8 @@ class MainWindow(QMainWindow):
         shell = QHBoxLayout()
         shell.setSpacing(0)
         root.addLayout(shell, 1)
-        shell.addWidget(self._rail())
+        rail = self._rail()
+        shell.addWidget(rail)
         body = QVBoxLayout()
         body.setContentsMargins(14, 12, 14, 8)
         shell.addLayout(body, 1)
@@ -244,8 +245,12 @@ class MainWindow(QMainWindow):
 
         bar = QHBoxLayout()
         bar.addStretch()
-        bar.addWidget(button("Back", lambda: self.navigate(max(0, self.pages.currentIndex() - 1))))
-        bar.addWidget(button("Next", lambda: self.navigate(min(len(NAV) - 1, self.pages.currentIndex() + 1)), True))
+        back = button("Back", lambda: self.navigate(max(0, self.pages.currentIndex() - 1)))
+        forward = button("Next", lambda: self.navigate(min(len(NAV) - 1, self.pages.currentIndex() + 1)), True)
+        bar.addWidget(back)
+        bar.addWidget(forward)
+        # switched off while something runs on a server: no page change and no other project meanwhile
+        self.locked_while_busy = [back, forward, rail, self.btn_open]
         body.addLayout(bar)
         for n in range(len(NAV)):
             QShortcut(QKeySequence("Ctrl+%d" % (n + 1)), self, activated=lambda i=n: self.navigate(i))
@@ -272,7 +277,8 @@ class MainWindow(QMainWindow):
         names.addWidget(sub)
         h.addLayout(names)
         h.addStretch()
-        h.addWidget(button("Open project...", self.load))
+        self.btn_open = button("Open project...", self.load)
+        h.addWidget(self.btn_open)
         h.addWidget(button("Save project...", self.save))
         self.theme_choice = QComboBox()
         self.theme_choice.addItems(["System", "Light", "Dark"])
@@ -381,9 +387,11 @@ class MainWindow(QMainWindow):
 
     def navigate(self, page: int) -> None:
         """Move as the user asked, but never past a page that still needs something."""
+        if self.thread is not None:
+            return
         self._unmark()
         current = self.pages.currentIndex()
-        if page > current and self.thread is None:
+        if page > current:
             self.from_form(quiet=True)
             blocking = [x for x in self.missing() if x.page < page]
             if blocking:
@@ -1334,7 +1342,7 @@ class MainWindow(QMainWindow):
         worker.line.connect(self._log)
         worker.finished.connect(self._finished)
         self.thread, self.worker = thread, worker
-        for b in self.busy_off:
+        for b in self.busy_off + tuple(self.locked_while_busy):
             b.setEnabled(False)
         self.btn_cancel.setEnabled(True)
         thread.start()
@@ -1343,7 +1351,7 @@ class MainWindow(QMainWindow):
         self.thread.quit()
         self.thread.wait()
         self.thread = None
-        for b in self.busy_off:
+        for b in self.busy_off + tuple(self.locked_while_busy):
             b.setEnabled(True)
         self.btn_cancel.setEnabled(False)
         on_ok, on_error = self._callbacks
