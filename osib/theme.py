@@ -9,8 +9,8 @@ from PySide6.QtGui import QColor, QPalette
 COLORS = {
     "light": dict(bg="#F5F4F2", card="#FFFFFF", text="#161513", muted="#665F5B", line="#D4CFCA", field="#7A736E",
                   button="#ECEAE7", hover="#E0DCD8", accent="#2F6670", accent_hover="#244F57", on_accent="#FFFFFF",
-                  rail="#312D2A", rail_sel="#F1EFED", rail_sel_text="#161513", rail_text="#F1EFED",
-                  rail_muted="#B8B4B0", rail_hover="#46413D", log="#1D1B19", log_text="#E9E6E2", danger="#B3261E",
+                  rail="#FFFFFF", rail_sel="#E2EEF0", rail_sel_text="#161513", rail_text="#312D2A",
+                  rail_muted="#665F5B", rail_hover="#F1EFED", log="#FFFFFF", log_text="#161513", danger="#B3261E",
                   ok="#3F6030", warn="#805200", fail="#B3261E",
                   t1="#AA3A2B", t2="#2F6670", t3="#4F6B3A", t4="#8A5A14", t5="#3D5A7A", t6="#6C4D6E"),
     "dark": dict(bg="#1B1917", card="#252320", text="#EDEAE6", muted="#B5AEA7", line="#45403B", field="#958E87",
@@ -95,7 +95,7 @@ def _custom(c):
     QListWidget::item:selected { background: %(rail_sel)s; color: %(text)s; }
     QFrame#creds { background: %(card)s; border: 1px solid %(line)s; border-radius: 8px; }
     QTabWidget::pane { border: none; background: transparent; }
-    QPlainTextEdit#log { background: %(log)s; color: %(log_text)s; border: none; border-radius: 8px; padding: 10px; }
+    QPlainTextEdit#log { background: %(log)s; color: %(log_text)s; border: 1px solid %(line)s; border-radius: 8px; padding: 10px; }
     QScrollArea { border: none; background: transparent; }
     QSplitter::handle { background: transparent; height: 8px; }
     QLabel#card_title { color: %(text)s; font-weight: 600; }
