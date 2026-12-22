@@ -10,7 +10,7 @@ from .config import Project, Server
 from .plan import Step
 from .shell import as_user, fill, q
 
-SECRET_ENV = {"DGB_ASM_PW": '"$DGB_ASM_PW"'}
+SECRET_ENV = {"OSIB_ASM_PW": '"$OSIB_ASM_PW"'}
 
 
 def _zips(p: Project, kind: str) -> List[str]:
@@ -26,7 +26,7 @@ if [ -e @@done@@ ]; then say "already unzipped into @@dest_name@@"; else
 : > @@done@@
 fi
 [ -e @@marker@@ ] || die "@@marker_name@@ not found after unzip"
-""", marker=q(marker), marker_name=marker, body=body, dest_name=dest, done=q("%s/.dgb_unzipped_%s" % (dest, kind))))
+""", marker=q(marker), marker_name=marker, body=body, dest_name=dest, done=q("%s/.osib_unzipped_%s" % (dest, kind))))
 
 
 def _opatch(p: Project, user: str, home: str) -> str:
@@ -34,11 +34,11 @@ def _opatch(p: Project, user: str, home: str) -> str:
         return ""
     z = _zips(p, "opatch")[0]
     return as_user(user, fill("""
-if [ ! -e @@home@@/.dgb_opatch_done ]; then
+if [ ! -e @@home@@/.osib_opatch_done ]; then
   [ -f @@zip@@ ] || die "OPatch zip is missing"
   if [ -d @@home@@/OPatch ]; then mv @@home@@/OPatch @@home@@/OPatch.orig.$(date +%s) || die "cannot move OPatch"; fi
   unzip -q -o @@zip@@ -d @@home@@ || die "unzip of OPatch failed"
-  : > @@home@@/.dgb_opatch_done
+  : > @@home@@/.osib_opatch_done
 fi
 @@home@@/OPatch/opatch version
 """, home=q(home), zip=q(z)))
@@ -100,7 +100,7 @@ _GRID_RSP = r"""
 umask 077
 tpl=$(find @@setup_dir@@ \( -name 'gridsetup.rsp' -o -name 'grid_install*.rsp' \) 2>/dev/null | sort | head -1)
 [ -n "$tpl" ] || die "response template not found under @@setup_dir_name@@"
-rsp=$HOME/dgb_grid.rsp
+rsp=$HOME/osib_grid.rsp
 cp "$tpl" "$rsp" && chmod 600 "$rsp" || die "cannot create the response file"
 rsp_set "$rsp" required HA_CONFIG installOption oracle.install.option
 rsp_set "$rsp" required @@inv@@ INVENTORY_LOCATION
@@ -110,8 +110,8 @@ rsp_set "$rsp" required @@grid_base@@ ORACLE_BASE
 rsp_set "$rsp" required asmdba OSDBA oracle.install.asm.OSDBA
 rsp_set "$rsp" optional asmoper OSOPER oracle.install.asm.OSOPER
 rsp_set "$rsp" required asmadmin OSASM oracle.install.asm.OSASM
-rsp_set "$rsp" required "$DGB_ASM_PW" sysasmPassword oracle.install.asm.SYSASMPassword
-rsp_set "$rsp" required "$DGB_ASM_PW" asmsnmpPassword oracle.install.asm.monitorPassword
+rsp_set "$rsp" required "$OSIB_ASM_PW" sysasmPassword oracle.install.asm.SYSASMPassword
+rsp_set "$rsp" required "$OSIB_ASM_PW" asmsnmpPassword oracle.install.asm.monitorPassword
 rsp_set "$rsp" required @@dg@@ diskGroupName oracle.install.asm.diskGroup.name
 rsp_set "$rsp" required @@redundancy@@ redundancy oracle.install.asm.diskGroup.redundancy
 rsp_set "$rsp" optional @@au@@ auSize oracle.install.asm.diskGroup.AUSize
@@ -133,31 +133,31 @@ def grid_install(p: Project, s: Server) -> Step:
     ignore = (" -ignorePrereqFailure" if rel.image_grid else " -ignoreSysPrereqs -ignorePrereq") if p.ignore_prereqs else ""
     if rel.image_grid:
         run_installer = ('%s%s/gridSetup.sh -silent -responseFile "$rsp"%s%s\n'
-                         % (_distid(p), q(p.grid_home), ignore, ' -applyRU "$DGB_RU"' if p.media.get("ru") else ""))
+                         % (_distid(p), q(p.grid_home), ignore, ' -applyRU "$OSIB_RU"' if p.media.get("ru") else ""))
     else:
         run_installer = ('%s%s/runInstaller -silent -waitforcompletion -responseFile "$rsp"%s\n'
                          % (_distid(p), q(setup_dir), ignore))
     env = dict(SECRET_ENV)
     if p.media.get("ru"):
-        env["DGB_RU"] = '"$ru_dir"'
+        env["OSIB_RU"] = '"$ru_dir"'
     install = as_user(p.grid_owner, rsp + run_installer + """rc=$?
 rm -f "$rsp"
 installer_ok $rc || die "the Grid installer returned $rc; read its log named above"
 """, env)
     config_rsp = """
 umask 077
-cfg=$HOME/dgb_grid_tools.rsp
+cfg=$HOME/osib_grid_tools.rsp
 trap 'rm -f "$cfg"' EXIT
 """
     if rel.image_grid:
         config = as_user(p.grid_owner, rsp + run_installer.replace(" -silent ", " -executeConfigTools -silent ").replace(
-            ' -applyRU "$DGB_RU"', "") + """rc=$?
+            ' -applyRU "$OSIB_RU"', "") + """rc=$?
 rm -f "$rsp"
 installer_ok $rc || die "the configuration assistants returned $rc"
 """, env)
     else:
         config = as_user(p.grid_owner, config_rsp + fill("""
-printf 'oracle.assistants.asm|S_ASMPASSWORD=%s\\noracle.assistants.asm|S_ASMMONITORPASSWORD=%s\\n' "$DGB_ASM_PW" "$DGB_ASM_PW" > "$cfg"
+printf 'oracle.assistants.asm|S_ASMPASSWORD=%s\\noracle.assistants.asm|S_ASMMONITORPASSWORD=%s\\n' "$OSIB_ASM_PW" "$OSIB_ASM_PW" > "$cfg"
 @@gh@@/cfgtoollogs/configToolAllCommands RESPONSE_FILE="$cfg" || die "the configuration assistants failed"
 """, gh=q(p.grid_home)), SECRET_ENV)
     roothas = ""
@@ -167,15 +167,15 @@ printf 'oracle.assistants.asm|S_ASMPASSWORD=%s\\noracle.assistants.asm|S_ASMMONI
 fi
 """, gh=q(p.grid_home))
     body = _ru_prepare(p) + fill("""
-if [ -x @@gh@@/bin/crsctl ] && @@gh@@/bin/crsctl check has >/dev/null 2>&1 && [ -e @@gh@@/.dgb_grid_done ]; then
+if [ -x @@gh@@/bin/crsctl ] && @@gh@@/bin/crsctl check has >/dev/null 2>&1 && [ -e @@gh@@/.osib_grid_done ]; then
   say "Oracle Restart is already configured"; exit 0
 fi
-if [ ! -e @@gh@@/.dgb_grid_root ]; then
-""", gh=q(p.grid_home)) + install + _root_scripts(p, p.grid_home) + roothas + fill("""  : > @@gh@@/.dgb_grid_root
+if [ ! -e @@gh@@/.osib_grid_root ]; then
+""", gh=q(p.grid_home)) + install + _root_scripts(p, p.grid_home) + roothas + fill("""  : > @@gh@@/.osib_grid_root
 fi
 """, gh=q(p.grid_home)) + config + fill("""
 run @@gh@@/bin/crsctl check has
-: > @@gh@@/.dgb_grid_done
+: > @@gh@@/.osib_grid_done
 """, gh=q(p.grid_home))
     return Step("grid_install", "Install Grid Infrastructure for a standalone server", s.role, body,
                 secrets=("asm",))
@@ -226,7 +226,7 @@ _DB_RSP = r"""
 umask 077
 tpl=$(find @@setup_dir@@/response @@setup_dir@@/install/response -name 'db_install.rsp' 2>/dev/null | head -1)
 [ -n "$tpl" ] || die "db_install.rsp not found under @@setup_dir_name@@"
-rsp=$HOME/dgb_db.rsp
+rsp=$HOME/osib_db.rsp
 cp "$tpl" "$rsp" && chmod 600 "$rsp" || die "cannot create the response file"
 rsp_set "$rsp" required INSTALL_DB_SWONLY installOption oracle.install.option
 rsp_set "$rsp" required oinstall UNIX_GROUP_NAME
@@ -262,16 +262,16 @@ def db_install(p: Project, s: Server) -> Step:
                base=q(p.oracle_base))
     ignore = (" -ignorePrereqFailure" if rel.image_db else " -ignoreSysPrereqs -ignorePrereq") if p.ignore_prereqs else ""
     ru = bool(p.media.get("ru"))
-    env = {"DGB_RU": '"$ru_dir"'} if ru else {}
+    env = {"OSIB_RU": '"$ru_dir"'} if ru else {}
     cmd = '%s%s/runInstaller -silent -waitforcompletion -responseFile "$rsp"%s%s\n' % (
-        _distid(p), q(setup_dir), ignore, ' -applyRU "$DGB_RU"' if ru else "")
+        _distid(p), q(setup_dir), ignore, ' -applyRU "$OSIB_RU"' if ru else "")
     install = _ru_prepare(p) + as_user(p.oracle_user, rsp + cmd + """rc=$?
 rm -f "$rsp"
 installer_ok $rc || die "the database installer returned $rc; read its log named above"
 """, env) + _root_scripts(p, p.oracle_home)
     body += fill("""
-if [ -e @@home@@/.dgb_db_done ]; then say "database software is already installed"; exit 0; fi
-""", home=q(p.oracle_home)) + install + ": > %s\n" % q(p.oracle_home + "/.dgb_db_done")
+if [ -e @@home@@/.osib_db_done ]; then say "database software is already installed"; exit 0; fi
+""", home=q(p.oracle_home)) + install + ": > %s\n" % q(p.oracle_home + "/.osib_db_done")
     return Step("db_install", "Install the database software", s.role, body)
 
 
@@ -284,9 +284,9 @@ if ! lsnrctl status >/dev/null 2>&1; then
     lsnrctl start || die "cannot start the listener"
   else
     [ -f "$tpl" ] || die "netca response template not found"
-    cp "$tpl" /tmp/dgb_netca.rsp && sed -i 's/"TCP;1521"/"TCP;@@port@@"/' /tmp/dgb_netca.rsp
-    netca -silent -responseFile /tmp/dgb_netca.rsp || die "netca failed"
-    rm -f /tmp/dgb_netca.rsp
+    cp "$tpl" /tmp/osib_netca.rsp && sed -i 's/"TCP;1521"/"TCP;@@port@@"/' /tmp/osib_netca.rsp
+    netca -silent -responseFile /tmp/osib_netca.rsp || die "netca failed"
+    rm -f /tmp/osib_netca.rsp
   fi
 fi
 lsnrctl status | grep >/dev/null 'PORT=@@port@@' || die "the listener is not on port @@port@@"

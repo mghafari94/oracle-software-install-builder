@@ -51,7 +51,7 @@ says what is missing and puts the cursor in that input. **Back** is always allow
 
 ## Continuing an installation
 
-Progress is kept on the server (`/var/lib/dgbuilder/<project name>/`), so it survives closing the application,
+Progress is kept on the server (`/var/lib/osib/<project name>/`), so it survives closing the application,
 restarting it and updating to a newer version. Open the same project (if the name differs, the application offers
 the installation it finds on the server), enter the
 passwords and press **Create plan**: the progress is read from the server and **Run next step** / **Run all**
@@ -105,12 +105,12 @@ The application offers Oracle Linux 7, 8 and 9. Releases older than 19c are the 
 
 - A disk is used only if it has no partitions, filesystem, LVM or ASM signature. Nothing is wiped.
 - Steps that change the host name or disks ask for confirmation.
-- Original configuration files are kept with the suffix `.dgb.orig`.
+- Original configuration files are kept with the suffix `.osib.orig`.
 - Response files containing passwords are mode 600 and removed after use.
-- Server-side state and logs are in `/var/lib/dgbuilder/<project>/<step>/`.
+- Server-side state and logs are in `/var/lib/osib/<project>/<step>/`.
 
 ## Tests
 
     py -m pytest tests
 
-`tests/test_endtoend.py` runs only as root on a disposable Linux machine with `DGB_STUB_TESTS=1`.
+`tests/test_endtoend.py` runs only as root on a disposable Linux machine with `OSIB_STUB_TESTS=1`.

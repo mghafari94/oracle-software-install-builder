@@ -1,7 +1,7 @@
 """Building blocks of the generated bash scripts.
 
 A step script runs as root.  Passwords are never part of a script: the runner reads them from a fifo into the
-shell variables DGB_ASM_PW and DGB_OS_PW before the step body starts.  Work for the grid or
+shell variables OSIB_ASM_PW and OSIB_OS_PW before the step body starts.  Work for the grid or
 database owner runs in a child bash started with runuser; its text arrives on stdin.
 """
 from __future__ import annotations
@@ -12,16 +12,16 @@ import shlex
 PREAMBLE = r"""set -u -o pipefail
 export LC_ALL=C
 say()  { printf '%s\n' "$*"; }
-die()  { printf 'DGB-ERROR %s\n' "$*"; exit 1; }
+die()  { printf 'OSIB-ERROR %s\n' "$*"; exit 1; }
 run()  { printf '+ %s\n' "$*"; "$@" || die "command failed ($?): $1"; }
 # keep one pristine copy of a system file before the first change
-keep() { if [ -e "$1" ] && [ ! -e "$1.dgb.orig" ]; then cp -p "$1" "$1.dgb.orig"; fi; }
+keep() { if [ -e "$1" ] && [ ! -e "$1.osib.orig" ]; then cp -p "$1" "$1.osib.orig"; fi; }
 # replace the block owned by this tool inside a file
 managed_block() {
   local file="$1" tag="$2" tmp
   tmp=$(mktemp) || die "mktemp failed"
-  if [ -f "$file" ]; then keep "$file"; sed "/^# BEGIN DGB $tag\$/,/^# END DGB $tag\$/d" "$file" > "$tmp"; fi
-  { printf '# BEGIN DGB %s\n' "$tag"; cat; printf '# END DGB %s\n' "$tag"; } >> "$tmp"
+  if [ -f "$file" ]; then keep "$file"; sed "/^# BEGIN OSIB $tag\$/,/^# END OSIB $tag\$/d" "$file" > "$tmp"; fi
+  { printf '# BEGIN OSIB %s\n' "$tag"; cat; printf '# END OSIB %s\n' "$tag"; } >> "$tmp"
   if [ -f "$file" ]; then cat "$tmp" > "$file" || die "cannot write $file"; else install -m 644 "$tmp" "$file" || die "cannot write $file"; fi
   rm -f "$tmp"
 }
@@ -31,7 +31,7 @@ managed_block() {
 USER_PREAMBLE = r"""set -u -o pipefail
 export LC_ALL=C
 say()  { printf '%s\n' "$*"; }
-die()  { printf 'DGB-ERROR %s\n' "$*"; exit 1; }
+die()  { printf 'OSIB-ERROR %s\n' "$*"; exit 1; }
 # set the first of several candidate keys that the shipped response template knows
 # usage: rsp_set FILE required|optional VALUE KEY [KEY...]
 rsp_set() {
@@ -71,8 +71,8 @@ def fill(template: str, **values) -> str:
     return re.sub(r"@@([a-z0-9_]+)@@", repl, template)
 
 
-def as_user(user: str, body: str, env: dict = None, tag: str = "DGBUSER") -> str:
-    """Run a bash body as another user.  env values may reference root shell variables ("$DGB_ASM_PW")."""
+def as_user(user: str, body: str, env: dict = None, tag: str = "OSIBUSER") -> str:
+    """Run a bash body as another user.  env values may reference root shell variables ("$OSIB_ASM_PW")."""
     if any(line == tag for line in body.splitlines()):
         raise ValueError("heredoc tag used inside the body")
     assigns = ""

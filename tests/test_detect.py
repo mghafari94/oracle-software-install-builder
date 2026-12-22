@@ -55,8 +55,8 @@ def test_mixed_releases_are_reported():
 
 
 def test_server_operating_system():
-    assert storage.parse_os("DGBDISK NAME=x\nDGBOS ol 9.4\n") == 9
-    assert storage.parse_os("DGBOS ubuntu 24.04\n") == 0
+    assert storage.parse_os("OSIBDISK NAME=x\nOSIBOS ol 9.4\n") == 9
+    assert storage.parse_os("OSIBOS ubuntu 24.04\n") == 0
 
 
 def test_window_follows_the_files(tmp_path):

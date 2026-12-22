@@ -70,12 +70,12 @@ ensure_user() {
     run usermod -a -G "$groups" "$u"
   else
     run useradd -g oinstall -G "$groups" -m "$u"
-    if [ -n "${DGB_OS_PW:-}" ]; then printf '%s:%s\n' "$u" "$DGB_OS_PW" | chpasswd || die "cannot set the password of $u"; fi
+    if [ -n "${OSIB_OS_PW:-}" ]; then printf '%s:%s\n' "$u" "$OSIB_OS_PW" | chpasswd || die "cannot set the password of $u"; fi
   fi
 }
 ensure_user @@oracle_user@@ dba,oper,backupdba,dgdba,kmdba,racdba,asmdba,asmoper,asmadmin
 @@grid_user_cmd@@
-managed_block /etc/security/limits.d/99-dgb-oracle.conf limits <<'LIMITS'
+managed_block /etc/security/limits.d/99-osib-oracle.conf limits <<'LIMITS'
 @@limits@@
 LIMITS
 run install -d -m 775 -o @@owner@@ -g oinstall /u01 /u01/app

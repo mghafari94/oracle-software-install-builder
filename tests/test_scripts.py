@@ -23,7 +23,7 @@ def child_scripts(text):
     lines, out, tag = text.splitlines(), [], None
     for line in lines:
         if tag is None:
-            for t in ("DGBUSER", "DGBASM"):
+            for t in ("OSIBUSER", "OSIBASM"):
                 if "<<'%s'" % t in line:
                     tag, body = t, []
         elif line == tag:
@@ -45,7 +45,7 @@ def test_every_script_parses_and_passes_shellcheck(tmp_path):
     assert len(scripts) > 50
     problems = []
     for i, (body, label) in enumerate(scripts.items()):
-        full = job_script("/var/lib/dgbuilder/x/y", body)
+        full = job_script("/var/lib/osib/x/y", body)
         for j, text in enumerate([full] + ["#!/bin/bash\n" + c for c in child_scripts(body)]):
             f = tmp_path / ("s%d_%d.sh" % (i, j))
             f.write_text(text)

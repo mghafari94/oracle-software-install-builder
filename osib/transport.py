@@ -363,8 +363,8 @@ class SshTransport(Transport):
         body = script.encode("utf-8")
         # 'head -c' takes exactly the script from stdin and leaves the password line for the script itself.  The size
         # check stops a script that was cut off by a lost connection from running half.
-        boot = ("umask 077; f=$(mktemp /tmp/dgb_XXXXXXXXXX) || exit 97; trap 'rm -f \"$f\"' EXIT; trap 'exit 143' HUP INT TERM; "
-                "head -c %d > \"$f\"; [ \"$(wc -c < \"$f\")\" -eq %d ] || { echo 'DG Builder: script upload incomplete'; exit 96; }; "
+        boot = ("umask 077; f=$(mktemp /tmp/osib_XXXXXXXXXX) || exit 97; trap 'rm -f \"$f\"' EXIT; trap 'exit 143' HUP INT TERM; "
+                "head -c %d > \"$f\"; [ \"$(wc -c < \"$f\")\" -eq %d ] || { echo 'Install Builder: script upload incomplete'; exit 96; }; "
                 "umask 022; bash \"$f\"" % (len(body), len(body)))
         stdin = body + ((secret + "\n").encode() if secret is not None else b"")
         rc, raw = self._exec(h, "bash -c %s" % sh(boot), stdin=stdin, timeout=timeout, on_line=on_line)
@@ -377,7 +377,7 @@ class SshTransport(Transport):
     def write_file(self, h, path, data, mode=None):
         """Write through a temporary file next to the target: a connection that drops half way leaves the old file
         intact.  'cat >' keeps owner, permissions and links of an existing file."""
-        target, tmp = sh(path), sh(path + ".dgb.tmp")
+        target, tmp = sh(path), sh(path + ".osib.tmp")
         # Restrict both existing and newly created wallet files before writing bytes.
         private = ("umask 077; if [ -e %s ]; then chmod 600 %s || exit 1; fi; " % (target, target)) \
             if mode == "600" else "umask 022; "

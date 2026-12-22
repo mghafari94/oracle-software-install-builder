@@ -30,10 +30,10 @@ def test_asmlib_zip_with_nested_zip_and_wrong_os_package(tmp_path):
 
 
 def test_disk_discovery_marks_used_disks():
-    out = ('DGBDISK NAME="/dev/sda" TYPE="disk" SIZE="100" FSTYPE="" MOUNTPOINT="" PKNAME="" MODEL="x" SERIAL=""\n'
-           'DGBDISK NAME="/dev/sda1" TYPE="part" SIZE="10" FSTYPE="xfs" MOUNTPOINT="/" PKNAME="/dev/sda" MODEL="" SERIAL=""\n'
-           'DGBDISK NAME="/dev/sdb" TYPE="disk" SIZE="200" FSTYPE="" MOUNTPOINT="" PKNAME="" MODEL="V D" SERIAL="1"\n'
-           'DGBDISK NAME="/dev/sdc" TYPE="disk" SIZE="200" FSTYPE="oracleasm" MOUNTPOINT="" PKNAME="" MODEL="" SERIAL=""\n')
+    out = ('OSIBDISK NAME="/dev/sda" TYPE="disk" SIZE="100" FSTYPE="" MOUNTPOINT="" PKNAME="" MODEL="x" SERIAL=""\n'
+           'OSIBDISK NAME="/dev/sda1" TYPE="part" SIZE="10" FSTYPE="xfs" MOUNTPOINT="/" PKNAME="/dev/sda" MODEL="" SERIAL=""\n'
+           'OSIBDISK NAME="/dev/sdb" TYPE="disk" SIZE="200" FSTYPE="" MOUNTPOINT="" PKNAME="" MODEL="V D" SERIAL="1"\n'
+           'OSIBDISK NAME="/dev/sdc" TYPE="disk" SIZE="200" FSTYPE="oracleasm" MOUNTPOINT="" PKNAME="" MODEL="" SERIAL=""\n')
     found = {d.device: d for d in storage.parse_discovery(out)}
     assert [d.blank for d in found.values()] == [False, True, False]
 

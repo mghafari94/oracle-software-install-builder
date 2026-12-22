@@ -1,6 +1,6 @@
 """Run the generated steps for real (bash, runuser, the detached runner) against stub Oracle programs.
 
-Needs root on a throw-away machine or container, so it only runs when DGB_STUB_TESTS=1.
+Needs root on a throw-away machine or container, so it only runs when OSIB_STUB_TESTS=1.
 """
 import os
 import pwd
@@ -16,10 +16,10 @@ from osib.transport import LocalTransport
 
 from .matrix import project
 
-pytestmark = pytest.mark.skipif(os.environ.get("DGB_STUB_TESTS") != "1" or os.geteuid() != 0,
-                                reason="set DGB_STUB_TESTS=1 as root in a disposable machine")
+pytestmark = pytest.mark.skipif(os.environ.get("OSIB_STUB_TESTS") != "1" or os.geteuid() != 0,
+                                reason="set OSIB_STUB_TESTS=1 as root in a disposable machine")
 
-ROOT = Path("/tmp/dgbstub")
+ROOT = Path("/tmp/osibstub")
 SECRET = {"asm": "Asm#Pass_123", "os": ""}
 
 def write(path, text, mode=0o755):
@@ -65,15 +65,15 @@ def test_database_software_install(env):
     write(oh / "install/response/db_install.rsp", "oracle.install.responseFileVersion=x\noracle.install.option=\n"
           "UNIX_GROUP_NAME=\nINVENTORY_LOCATION=\nORACLE_BASE=\noracle.install.db.InstallEdition=\n"
           "oracle.install.db.OSDBA_GROUP=\n", 0o644)
-    write(oh / "runInstaller", '#!/bin/bash\ncp "${@: -1}" /tmp/dgbstub/used.rsp; echo "$CV_ASSUME_DISTID $*" > /tmp/dgbstub/inst.log; exit 6\n')
+    write(oh / "runInstaller", '#!/bin/bash\ncp "${@: -1}" /tmp/osibstub/used.rsp; echo "$CV_ASSUME_DISTID $*" > /tmp/osibstub/inst.log; exit 6\n')
     write(oh / "root.sh", "#!/bin/bash\necho root-sh\n")
-    write(oh / ".dgb_unzipped_db", "", 0o644)          # the installer image counts as unpacked
+    write(oh / ".osib_unzipped_db", "", 0o644)          # the installer image counts as unpacked
     subprocess.run("chown -R oracle:oinstall %s" % p.oracle_base, shell=True, check=True)
     runner.run(software.db_install(p, p.servers[0]))
     rsp = read("used.rsp")
     assert "oracle.install.option=INSTALL_DB_SWONLY" in rsp and "oracle.install.db.OSDBA_GROUP=dba" in rsp
     assert read("inst.log").startswith("OEL7.8 -silent -waitforcompletion -responseFile")
-    assert not (Path(pwd.getpwnam("oracle").pw_dir) / "dgb_db.rsp").exists()
+    assert not (Path(pwd.getpwnam("oracle").pw_dir) / "osib_db.rsp").exists()
 
 
 def test_grid_install_writes_the_response_file(env):
@@ -84,7 +84,7 @@ def test_grid_install_writes_the_response_file(env):
             "oracle.install.asm.diskGroup.name", "oracle.install.asm.diskGroup.redundancy",
             "oracle.install.asm.diskGroup.disks", "oracle.install.asm.diskGroup.diskDiscoveryString"]
     write(gh / "install/response/gridsetup.rsp", "".join(k + "=\n" for k in keys), 0o644)
-    write(gh / "gridSetup.sh", '#!/bin/bash\necho "$*" >> /tmp/dgbstub/grid.log\nfor a; do case $a in *.rsp) cp "$a" /tmp/dgbstub/grid.rsp;; esac; done\n')
+    write(gh / "gridSetup.sh", '#!/bin/bash\necho "$*" >> /tmp/osibstub/grid.log\nfor a; do case $a in *.rsp) cp "$a" /tmp/osibstub/grid.rsp;; esac; done\n')
     write(gh / "root.sh", "#!/bin/bash\n:\n")
     write(gh / "bin/crsctl", "#!/bin/bash\nexit 0\n")
     subprocess.run("chown -R %s:oinstall %s" % (p.grid_owner, p.grid_home), shell=True, check=True)

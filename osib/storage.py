@@ -12,8 +12,8 @@ from .plan import Step
 from .shell import fill, q
 
 DISCOVER = r"""
-lsblk -b -p -n -P -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT,PKNAME,MODEL,SERIAL | sed 's/^/DGBDISK /'
-(. /etc/os-release && echo "DGBOS $ID $VERSION_ID")
+lsblk -b -p -n -P -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT,PKNAME,MODEL,SERIAL | sed 's/^/OSIBDISK /'
+(. /etc/os-release && echo "OSIBOS $ID $VERSION_ID")
 """
 
 
@@ -29,7 +29,7 @@ class FoundDisk:
 
 def parse_os(output: str) -> int:
     """Major release of Oracle Linux (or a compatible system) on the server; 0 when unknown."""
-    m = re.search(r"^DGBOS (?:ol|rhel|rocky|almalinux|centos) (\d+)", output, re.M)
+    m = re.search(r"^OSIBOS (?:ol|rhel|rocky|almalinux|centos) (\d+)", output, re.M)
     return int(m.group(1)) if m else 0
 
 
@@ -37,7 +37,7 @@ def parse_discovery(output: str) -> List[FoundDisk]:
     """Whole disks and multipath devices, with the reason when one must not be used."""
     rows = []
     for line in output.splitlines():
-        if line.startswith("DGBDISK "):
+        if line.startswith("OSIBDISK "):
             rows.append(dict(t.split("=", 1) for t in shlex.split(line[8:]) if "=" in t))
     parents = {r.get("PKNAME") for r in rows if r.get("PKNAME")}
     found, seen = [], set()
@@ -102,7 +102,7 @@ case "$k" in
   3.*|4.*) say "kernel $k: the in-kernel oracleasm driver is used" ;;
   *)       say "kernel $k: ASMLib uses io_uring"
            if [ -r /proc/sys/kernel/io_uring_disabled ] && [ "$(cat /proc/sys/kernel/io_uring_disabled)" != 0 ]; then
-             printf 'kernel.io_uring_disabled = 0\n' > /etc/sysctl.d/99-dgb-io_uring.conf
+             printf 'kernel.io_uring_disabled = 0\n' > /etc/sysctl.d/99-osib-io_uring.conf
              run sysctl -w kernel.io_uring_disabled=0
            fi ;;
 esac
@@ -124,7 +124,7 @@ run oracleasm listdisks
 """
 
 _UDEV = r"""
-rules=/etc/udev/rules.d/99-dgb-oracleasm.rules
+rules=/etc/udev/rules.d/99-osib-oracleasm.rules
 new=$(mktemp) || die "mktemp failed"
 prop() { udevadm info --query=property --name="$1" | sed -n "s/^$2=//p" | head -1; }
 make_disk() {
