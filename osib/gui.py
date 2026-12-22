@@ -38,7 +38,7 @@ VERSION_TEXT = {"11g": "11.2.0.4", "12c": "12.1 and 12.2", "19c": "Long term rel
                 "21c": "Innovation release", "26ai": "AI Database"}
 
 
-SERVER_COLOURS = ("t1", "t3", "t2", "t4", "t5", "t6")
+SERVER_COLOURS = ("t5", "t2", "t3", "t6", "t4", "t1")
 
 
 def title(text: str) -> QLabel:
@@ -161,8 +161,11 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Oracle Software Install Builder %s" % __version__)
         self.setWindowIcon(QIcon(logo_pixmap()))
-        self.resize(1240, 900)
-        self.setMinimumSize(1040, 700)
+        # never larger than the desktop, or the status bar ends up behind the taskbar
+        free = self.screen().availableGeometry()
+        width, height = max(1040, min(1240, free.width())), min(900, free.height() - 40)
+        self.setMinimumSize(1040, min(640, height))
+        self.resize(width, height)
         self.project = Project()
         self.forms: dict = {}
         self.tables: dict = {}
@@ -348,7 +351,11 @@ class MainWindow(QMainWindow):
 
     def _recolor(self, mode: str) -> None:
         for b in self.nav_buttons:
-            b.setIcon(icons.icon(b.property("icon_name"), COLORS[mode]["rail_text"], 20))
+            # the selected entry has its own background, so its icon needs its own colour
+            name, c = b.property("icon_name"), COLORS[mode]
+            pair = QIcon(icons.pixmap(name, 20, c["rail_text"]))
+            pair.addPixmap(icons.pixmap(name, 20, c["rail_sel_text"]), QIcon.Normal, QIcon.On)
+            b.setIcon(pair)
         recolor(self, mode)
 
     def _update_status(self) -> None:
@@ -414,7 +421,7 @@ class MainWindow(QMainWindow):
             v.addWidget(group)
             return group
 
-        self.release = section("Exact release", TileGroup("t1", "database"))
+        self.release = section("Exact release", TileGroup("t5", "database"))
         self.os_major = section("Operating system", TileGroup("t2", "server", [
             (7, "Oracle Linux 7", "ASMLib 2"), (8, "Oracle Linux 8", "ASMLib 3"), (9, "Oracle Linux 9", "ASMLib 3")]))
         self.storage = section("What to install", TileGroup("t5", "disk", [
@@ -540,7 +547,7 @@ class MainWindow(QMainWindow):
         self.media = {}
         grid = QGridLayout()
         grid.setSpacing(14)
-        for n, ((kind, label), colour) in enumerate(zip(media.KINDS.items(), ("t1", "t3", "t2", "t4", "t5", "t6"))):
+        for n, ((kind, label), colour) in enumerate(zip(media.KINDS.items(), ("t5", "t2", "t3", "t4", "t6", "t1"))):
             card = Card(label, "files", colour)
             lst = QListWidget()
             lst.setFixedHeight(64)
@@ -711,8 +718,8 @@ class MainWindow(QMainWindow):
         stats = QHBoxLayout()
         stats.setSpacing(12)
         self.stats = {}
-        for key, label, colour, stretch in (("total", "Steps in plan", "t1", 1), ("done", "Done", "t5", 1),
-                                            ("failed", "Failed", "t6", 1), ("next", "Next step", "t3", 3)):
+        for key, label, colour, stretch in (("total", "Steps in plan", "t5", 1), ("done", "Done", "t3", 1),
+                                            ("failed", "Failed", "t1", 1), ("next", "Next step", "t2", 3)):
             self.stats[key] = StatTile(label, colour, small=key == "next")
             stats.addWidget(self.stats[key], stretch)
         v.addLayout(stats)

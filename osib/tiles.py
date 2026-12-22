@@ -253,9 +253,9 @@ def logo_pixmap(size: int = 88) -> QPixmap:
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen)
     k = size / 88.0
-    p.setBrush(QColor("#8E9CE8"))
+    p.setBrush(QColor("#D66959"))
     p.drawRoundedRect(QRectF(24 * k, 0, 64 * k, 64 * k), 16 * k, 16 * k)
-    p.setBrush(QColor("#4355B9"))
+    p.setBrush(QColor("#AA3A2B"))
     p.drawRoundedRect(QRectF(0, 24 * k, 64 * k, 64 * k), 16 * k, 16 * k)
     p.end()
     return px

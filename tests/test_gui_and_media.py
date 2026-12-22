@@ -152,3 +152,22 @@ def test_adding_and_removing_servers_keeps_the_entries(monkeypatch):
 def test_project_with_several_servers_round_trips():
     p = project(count=3)
     assert Project.from_json(p.to_json()) == p
+
+
+def test_palette_text_is_readable():
+    pytest.importorskip("PySide6")
+    from osib.theme import COLORS
+
+    def luminance(colour):
+        parts = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in parts]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    pairs = [("text", "bg"), ("text", "card"), ("muted", "bg"), ("on_accent", "accent"), ("accent", "card"),
+             ("rail_text", "rail"), ("rail_text", "rail_hover"), ("rail_muted", "rail"),
+             ("rail_sel_text", "rail_sel"), ("log_text", "log"), ("fail", "card"), ("ok", "card"), ("warn", "card")]
+    for mode, c in COLORS.items():
+        tiles = [("#FFFFFF", c["t%d" % n]) for n in range(1, 7)]
+        for front, back in [(c[a], c[b]) for a, b in pairs] + tiles:
+            hi, lo = sorted((luminance(front), luminance(back)), reverse=True)
+            assert (hi + 0.05) / (lo + 0.05) >= 4.5, (mode, front, back)

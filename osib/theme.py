@@ -5,19 +5,20 @@ from PySide6.QtCore import QObject, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QPalette
 
 
+# Palette based on Oracle Redwood: warm neutrals, teal for actions, red only for brand tiles and danger.
 COLORS = {
-    "light": dict(bg="#F3F4F9", card="#FFFFFF", text="#1B1B21", muted="#5C5F6B",
-                  line="#D5D8E4", field="#767A8E", button="#E6E8F4", hover="#D9DDF0", accent="#4355B9",
-                  accent_hover="#34449E", on_accent="#FFFFFF", rail="#FFFFFF", rail_sel="#DDE1FF",
-                  rail_text="#2C3040", log="#14161F", log_text="#E3E5F0", danger="#B3261E",
-                  ok="#1B6B3A", warn="#8A5100", fail="#B3261E",
-                  t1="#4355B9", t2="#00696E", t3="#7B4E9E", t4="#B3541E", t5="#2F6B3C", t6="#8E3B5A"),
-    "dark": dict(bg="#121317", card="#1C1E26", text="#E4E5EE", muted="#A9ACBB",
-                 line="#3A3D4A", field="#8E92A8", button="#2A2D3A", hover="#363A4B", accent="#B8C3FF",
-                 accent_hover="#CBD2FF", on_accent="#0A1456", rail="#181A21", rail_sel="#2F3552",
-                 rail_text="#DDE0F0", log="#0C0D12", log_text="#DDE0F0", danger="#FFB4AB",
-                 ok="#8FDCA3", warn="#FFC878", fail="#FFB4AB",
-                 t1="#3A4A9E", t2="#00595D", t3="#69408A", t4="#8F3F12", t5="#245A31", t6="#7A2F4B"),
+    "light": dict(bg="#F5F4F2", card="#FFFFFF", text="#161513", muted="#665F5B", line="#D4CFCA", field="#7A736E",
+                  button="#ECEAE7", hover="#E0DCD8", accent="#2F6670", accent_hover="#244F57", on_accent="#FFFFFF",
+                  rail="#312D2A", rail_sel="#F1EFED", rail_sel_text="#161513", rail_text="#F1EFED",
+                  rail_muted="#B8B4B0", rail_hover="#46413D", log="#1D1B19", log_text="#E9E6E2", danger="#B3261E",
+                  ok="#3F6030", warn="#805200", fail="#B3261E",
+                  t1="#AA3A2B", t2="#2F6670", t3="#4F6B3A", t4="#8A5A14", t5="#3D5A7A", t6="#6C4D6E"),
+    "dark": dict(bg="#1B1917", card="#252320", text="#EDEAE6", muted="#B5AEA7", line="#45403B", field="#958E87",
+                 button="#34302C", hover="#423D38", accent="#8FC7CF", accent_hover="#ABD8DE", on_accent="#0B2A30",
+                 rail="#131211", rail_sel="#3A3532", rail_sel_text="#FFFFFF", rail_text="#E4E1DD",
+                 rail_muted="#A59E97", rail_hover="#2A2624", log="#100F0E", log_text="#E4E1DD", danger="#FFB4AB",
+                 ok="#A9D18E", warn="#FFC878", fail="#FFB4AB",
+                 t1="#8C2F23", t2="#275560", t3="#40572F", t4="#704910", t5="#324A64", t6="#58405A"),
 }
 
 
@@ -78,10 +79,10 @@ def _custom(c):
     QFrame#rail { background: %(rail)s; border-right: 1px solid %(line)s; }
     QPushButton#nav { background: transparent; color: %(rail_text)s; border: none; border-left: 3px solid transparent;
         border-radius: 4px; padding: 9px 14px; text-align: left; }
-    QPushButton#nav:hover { background: %(button)s; }
-    QPushButton#nav:focus { border: 2px solid %(accent)s; padding: 7px 13px; }
-    QPushButton#nav:checked { background: %(rail_sel)s; color: %(text)s; font-weight: 600; border-left: 3px solid %(accent)s; }
-    QLabel#railhead { color: %(muted)s; font-size: 8pt; font-weight: 600; padding: 8px 14px 2px; }
+    QPushButton#nav:hover:!checked { background: %(rail_hover)s; }
+    QPushButton#nav:focus { border: 2px solid %(rail_muted)s; padding: 7px 13px; }
+    QPushButton#nav:checked { background: %(rail_sel)s; color: %(rail_sel_text)s; font-weight: 600; border-left: 3px solid %(accent)s; }
+    QLabel#railhead { color: %(rail_muted)s; font-size: 8pt; font-weight: 600; padding: 8px 14px 2px; }
     QPushButton#tile:focus { border: 3px solid %(accent)s; }
     QFrame#cardhead { border: none; border-top-left-radius: 8px; border-top-right-radius: 8px; }
     QLabel#head_title { color: white; font-size: 12pt; font-weight: 600; background: transparent; }

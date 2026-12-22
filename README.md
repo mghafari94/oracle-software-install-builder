@@ -18,6 +18,8 @@ Version 1.0.0 has **not** been run against a real Oracle installer or a real Ora
 Use it on disposable lab virtual machines with snapshots. Test order: **19c on Oracle Linux 8, ASM with ASMLib**.
 Read each script in the preview pane before you run it.
 
+This project is not affiliated with or endorsed by Oracle.
+
 ## Run
 
     py -m pip install -r requirements.txt
