@@ -13,13 +13,13 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QSplitter,
                                QSizePolicy, QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
-from . import __version__, catalog, icons, media, storage
+from . import __version__, appicon, catalog, icons, media, storage
 from .build import build_plan
 from .config import ASM, FS, MAX_SERVERS, Disk, Project, Server, password_error
 from .runner import Runner, StepError
 from .shell import PREAMBLE
 from .theme import COLORS, ThemeController
-from .tiles import Card, StatTile, Tile, TileGroup, logo_pixmap, recolor
+from .tiles import Card, StatTile, Tile, TileGroup, recolor
 from .transport import Cancelled, SshTransport, TransportError
 
 APP_DIR = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "OracleSoftwareInstallBuilder"
@@ -160,7 +160,7 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Oracle Software Install Builder %s" % __version__)
-        self.setWindowIcon(QIcon(logo_pixmap()))
+        self.setWindowIcon(appicon.icon())
         # never larger than the desktop, or the status bar ends up behind the taskbar
         free = self.screen().availableGeometry()
         width, height = max(1040, min(1240, free.width())), min(900, free.height() - 40)
@@ -233,7 +233,7 @@ class MainWindow(QMainWindow):
         h.setContentsMargins(18, 10, 18, 10)
         h.setSpacing(12)
         logo = QLabel()
-        logo.setPixmap(logo_pixmap())
+        logo.setPixmap(appicon.pixmap())
         logo.setScaledContents(True)
         logo.setFixedSize(44, 44)
         h.addWidget(logo)
@@ -1030,7 +1030,12 @@ class MainWindow(QMainWindow):
 
 
 def main() -> int:
+    if sys.platform == "win32":
+        # without its own id the taskbar would show the Python icon when started with "py run.py"
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("OracleSoftwareInstallBuilder")
     app = QApplication(sys.argv)
+    app.setWindowIcon(appicon.icon())
     f = QFont()
     f.setFamilies(["Segoe UI", "DejaVu Sans"])
     app.setFont(f)

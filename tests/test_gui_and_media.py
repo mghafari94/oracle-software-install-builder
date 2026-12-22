@@ -171,3 +171,15 @@ def test_palette_text_is_readable():
         for front, back in [(c[a], c[b]) for a, b in pairs] + tiles:
             hi, lo = sorted((luminance(front), luminance(back)), reverse=True)
             assert (hi + 0.05) / (lo + 0.05) >= 4.5, (mode, front, back)
+
+
+def test_icon_file_has_the_windows_sizes():
+    pytest.importorskip("PIL")
+    pytest.importorskip("PySide6")
+    from pathlib import Path
+
+    from PIL import Image
+
+    from osib.appicon import SIZES
+    with Image.open(Path(__file__).resolve().parent.parent / "packaging" / "app.ico") as ico:
+        assert ico.info["sizes"] == {(n, n) for n in SIZES}

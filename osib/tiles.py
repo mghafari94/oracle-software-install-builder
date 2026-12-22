@@ -1,8 +1,7 @@
 """Tile widgets: coloured action tiles, selectable choice tiles, cards with a coloured head and counters."""
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPixmap
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QPushButton, QSizePolicy, QVBoxLayout,
                                QWidget)
 from shiboken6 import isValid
@@ -243,19 +242,3 @@ def recolor(root: QWidget, mode: str) -> None:
     for kind in (TileGroup, Tile, ChoiceTile, Card, StatTile):
         for w in root.findChildren(kind):
             w.recolor(mode)
-
-
-def logo_pixmap(size: int = 88) -> QPixmap:
-    """Two stacked rounded squares."""
-    px = QPixmap(size, size)
-    px.fill(Qt.transparent)
-    p = QPainter(px)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(Qt.NoPen)
-    k = size / 88.0
-    p.setBrush(QColor("#D66959"))
-    p.drawRoundedRect(QRectF(24 * k, 0, 64 * k, 64 * k), 16 * k, 16 * k)
-    p.setBrush(QColor("#AA3A2B"))
-    p.drawRoundedRect(QRectF(0, 24 * k, 64 * k, 64 * k), 16 * k, 16 * k)
-    p.end()
-    return px
