@@ -109,8 +109,8 @@ def _limits(user: str) -> str:
 def preinstall_link(p: Project) -> str:
     """Where the preinstall RPM can be downloaded on a computer that has internet access."""
     repo = "https://yum.oracle.com/repo/OracleLinux/OL%d/%s/x86_64/" % (p.os_major, "appstream" if p.os_major >= 8 else "latest")
-    if p.release == "26ai" and p.os_major >= 8:          # the file name given in the 26ai installation guide
-        return repo + "getPackage/oracle-ai-database-preinstall-26ai-1.0-2.el%d.x86_64.rpm" % p.os_major
+    if p.release == "26ai" and p.os_major >= 8:          # direct file link (the OL9 one is confirmed to download)
+        return repo + "getPackage/oracle-ai-database-preinstall-26ai-1.0-1.el%d.x86_64.rpm" % p.os_major
     return repo + "index.html"
 
 

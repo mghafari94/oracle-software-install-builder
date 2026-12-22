@@ -81,7 +81,7 @@ def test_step_ids_are_stable():
 def test_the_download_link_names_the_right_repository():
     base = "https://yum.oracle.com/repo/OracleLinux/"
     assert preinstall_link(project(release="26ai", os_major=9)) == (
-        base + "OL9/appstream/x86_64/getPackage/oracle-ai-database-preinstall-26ai-1.0-2.el9.x86_64.rpm")
+        base + "OL9/appstream/x86_64/getPackage/oracle-ai-database-preinstall-26ai-1.0-1.el9.x86_64.rpm")
     assert preinstall_link(project(release="19c", os_major=8)) == base + "OL8/appstream/x86_64/index.html"
     assert preinstall_link(project(release="12.2", os_major=7)) == base + "OL7/latest/x86_64/index.html"
 
