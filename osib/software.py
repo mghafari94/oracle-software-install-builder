@@ -64,6 +64,36 @@ say "Release Update: $ru_dir"
 """, stage=p.stage_dir, zip=q(z))
 
 
+def _move_aside(p: Project, user: str, home: str, mode: str) -> str:
+    """A home whose Release Update was interrupted cannot be patched again: keep it under another name and start
+    from an empty folder.  Runs as root, before the home is unzipped."""
+    return fill("""
+if [ -e @@home@@/.osib_patching ]; then
+  if pgrep -u @@user@@ -f @@processes@@ >/dev/null 2>&1; then die "a program is still running from @@home_name@@; wait until it ends"; fi
+  if grep -qsF @@loc@@ @@inv@@/ContentsXML/inventory.xml; then
+    die "@@home_name@@ is half patched and already registered in the Oracle inventory; detach it first (runInstaller -detachHome)"
+  fi
+  aside=@@home@@.interrupted.$(date +%s)
+  say "the Release Update did not finish in @@home_name@@; the old folder is kept as $aside"
+  run mv @@home@@ "$aside"
+  run install -d -m @@mode@@ -o @@user@@ -g oinstall @@home@@
+fi
+""", home=q(home), home_name=home, user=q(user), processes=q(home + "/"), loc=q('LOC="%s"' % home),
+                inv=q(p.inventory), mode=mode)
+
+
+def _patching(home: str, command: str) -> str:
+    """Run an installer with -applyRU.  The marker stays if the patching was started but never finished, also when
+    the server is restarted in the middle of it."""
+    return fill("""out=$(mktemp) || die "mktemp failed"
+: > @@marker@@ || die "cannot write into @@home_name@@"
+@@command@@ 2>&1 | tee "$out"
+rc=${PIPESTATUS[0]}
+if ! grep -q 'Applying the patch' "$out" || grep -q 'Successfully applied the patch' "$out"; then rm -f @@marker@@; fi
+rm -f "$out"
+""", marker=q(home + "/.osib_patching"), home_name=home, command=command.rstrip("\n"))
+
+
 def _root_scripts(p: Project, home: str) -> str:
     return fill("""
 if [ -x @@inv@@/orainstRoot.sh ]; then run @@inv@@/orainstRoot.sh; fi
@@ -79,7 +109,8 @@ def _distid(p: Project) -> str:
 def grid_unzip(p: Project, s: Server) -> Step:
     rel = RELEASES[p.release]
     if rel.image_grid:
-        body = _unzip(p, p.grid_owner, "grid", p.grid_home, p.grid_home + "/gridSetup.sh")
+        body = _move_aside(p, p.grid_owner, p.grid_home, "755")
+        body += _unzip(p, p.grid_owner, "grid", p.grid_home, p.grid_home + "/gridSetup.sh")
         body += _opatch(p, p.grid_owner, p.grid_home)
         body += fill("""
 rpm_file=$(find @@gh@@/cv/rpm -name 'cvuqdisk-*.rpm' | head -1)
@@ -140,8 +171,11 @@ def grid_install(p: Project, s: Server) -> Step:
     env = dict(SECRET_ENV)
     if p.media.get("ru"):
         env["OSIB_RU"] = '"$ru_dir"'
-    install = as_user(p.grid_owner, rsp + run_installer + """rc=$?
-rm -f "$rsp"
+    if rel.image_grid and p.media.get("ru"):
+        run_install = _patching(p.grid_home, run_installer)
+    else:
+        run_install = run_installer + "rc=$?\n"
+    install = as_user(p.grid_owner, rsp + run_install + """rm -f "$rsp"
 installer_ok $rc || die "the Grid installer returned $rc; read its log named above"
 """, env)
     config_rsp = """
@@ -171,6 +205,7 @@ if [ -x @@gh@@/bin/crsctl ] && @@gh@@/bin/crsctl check has >/dev/null 2>&1 && [ 
   say "Oracle Restart is already configured"; exit 0
 fi
 if [ ! -e @@gh@@/.osib_grid_root ]; then
+[ ! -e @@gh@@/.osib_patching ] || die "the Release Update did not finish in the Grid home. Select 'Unpack Grid Infrastructure', press Run selected, then continue"
 """, gh=q(p.grid_home)) + install + _root_scripts(p, p.grid_home) + roothas + fill("""  : > @@gh@@/.osib_grid_root
 fi
 """, gh=q(p.grid_home)) + config + fill("""
@@ -251,7 +286,8 @@ def db_install(p: Project, s: Server) -> Step:
     rel = RELEASES[p.release]
     if rel.image_db:
         setup_dir = p.oracle_home
-        body = _unzip(p, p.oracle_user, "db", p.oracle_home, p.oracle_home + "/runInstaller")
+        body = _move_aside(p, p.oracle_user, p.oracle_home, "775")
+        body += _unzip(p, p.oracle_user, "db", p.oracle_home, p.oracle_home + "/runInstaller")
         body += _opatch(p, p.oracle_user, p.oracle_home)
     else:
         stage = p.stage_dir + "/unpacked_db"
@@ -265,8 +301,8 @@ def db_install(p: Project, s: Server) -> Step:
     env = {"OSIB_RU": '"$ru_dir"'} if ru else {}
     cmd = '%s%s/runInstaller -silent -waitforcompletion -responseFile "$rsp"%s%s\n' % (
         _distid(p), q(setup_dir), ignore, ' -applyRU "$OSIB_RU"' if ru else "")
-    install = _ru_prepare(p) + as_user(p.oracle_user, rsp + cmd + """rc=$?
-rm -f "$rsp"
+    run_install = _patching(p.oracle_home, cmd) if ru and rel.image_db else cmd + "rc=$?\n"
+    install = _ru_prepare(p) + as_user(p.oracle_user, rsp + run_install + """rm -f "$rsp"
 installer_ok $rc || die "the database installer returned $rc; read its log named above"
 """, env) + _root_scripts(p, p.oracle_home)
     body += fill("""

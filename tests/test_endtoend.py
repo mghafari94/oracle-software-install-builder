@@ -2,10 +2,12 @@
 
 Needs root on a throw-away machine or container, so it only runs when OSIB_STUB_TESTS=1.
 """
+import contextlib
 import os
 import pwd
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -21,6 +23,10 @@ pytestmark = pytest.mark.skipif(os.environ.get("OSIB_STUB_TESTS") != "1" or os.g
 
 ROOT = Path("/tmp/osibstub")
 SECRET = {"asm": "Asm#Pass_123", "os": ""}
+GRID_KEYS = ["oracle.install.option", "INVENTORY_LOCATION", "ORACLE_BASE", "oracle.install.asm.OSDBA",
+             "oracle.install.asm.OSASM", "oracle.install.asm.SYSASMPassword", "oracle.install.asm.monitorPassword",
+             "oracle.install.asm.diskGroup.name", "oracle.install.asm.diskGroup.redundancy",
+             "oracle.install.asm.diskGroup.disks", "oracle.install.asm.diskGroup.diskDiscoveryString"]
 
 def write(path, text, mode=0o755):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -79,10 +85,7 @@ def test_database_software_install(env):
 def test_grid_install_writes_the_response_file(env):
     p, runner, _ = env
     gh = Path(p.grid_home)
-    keys = ["oracle.install.option", "INVENTORY_LOCATION", "ORACLE_BASE", "oracle.install.asm.OSDBA",
-            "oracle.install.asm.OSASM", "oracle.install.asm.SYSASMPassword", "oracle.install.asm.monitorPassword",
-            "oracle.install.asm.diskGroup.name", "oracle.install.asm.diskGroup.redundancy",
-            "oracle.install.asm.diskGroup.disks", "oracle.install.asm.diskGroup.diskDiscoveryString"]
+    keys = GRID_KEYS
     write(gh / "install/response/gridsetup.rsp", "".join(k + "=\n" for k in keys), 0o644)
     write(gh / "gridSetup.sh", '#!/bin/bash\necho "$*" >> /tmp/osibstub/grid.log\nfor a; do case $a in *.rsp) cp "$a" /tmp/osibstub/grid.rsp;; esac; done\n')
     write(gh / "root.sh", "#!/bin/bash\n:\n")
@@ -119,3 +122,45 @@ def test_a_failing_step_reports_its_reason(env):
     for f in (ROOT / "state").rglob("*"):
         if f.is_file():
             assert "Asm#Pass_123" not in f.read_text(errors="replace"), f
+
+
+def test_an_interrupted_release_update_needs_a_fresh_home(env):
+    """A restart in the middle of -applyRU leaves a half patched home: no second patching on top of it."""
+    p, runner, lines = env
+    p.media = {"grid": ["grid_home.zip"], "ru": ["ru.zip"]}
+    stage, gh = Path(p.stage_dir), Path(p.grid_home)
+    (stage / "ru/unzipped/39088031").mkdir(parents=True)
+    (stage / "ru/unzipped/.done").write_text("")
+    (stage / "grid").mkdir(parents=True)
+    with zipfile.ZipFile(stage / "grid/grid_home.zip", "w") as z:
+        z.writestr("gridSetup.sh", "fresh")
+    write(gh / "install/response/gridsetup.rsp", "".join(k + "=\n" for k in GRID_KEYS), 0o644)
+    write(gh / "gridSetup.sh", "#!/bin/bash\necho 'Applying the patch x'\nexit 1\n")    # never finishes the patch
+    write(gh / ".osib_unzipped_grid", "", 0o644)
+    subprocess.run("chown -R %s:oinstall %s" % (p.grid_owner, p.grid_home), shell=True, check=True)
+    with pytest.raises(StepError, match="returned 1"):
+        runner.run(software.grid_install(p, p.servers[0]))
+    assert (gh / ".osib_patching").exists()
+    with pytest.raises(StepError, match="Unpack Grid Infrastructure"):
+        runner.run(software.grid_install(p, p.servers[0]))
+    with contextlib.suppress(StepError):                  # later parts of the step need a real Grid home
+        runner.run(software.grid_unzip(p, p.servers[0]))
+    assert (gh / "gridSetup.sh").read_text() == "fresh" and not (gh / ".osib_patching").exists()
+    assert len(list(ROOT.glob("gh.interrupted.*"))) == 1
+
+
+@pytest.mark.parametrize("output, left", [("Applying the patch x\nSuccessfully applied the patch.", False),
+                                          ("[FATAL] bad response file", False),
+                                          ("Applying the patch x\nFAILED", True)])
+def test_the_patching_marker_follows_the_installer_output(env, output, left):
+    p, runner, _ = env
+    p.media = {"ru": ["ru.zip"]}
+    stage, gh = Path(p.stage_dir), Path(p.grid_home)
+    (stage / "ru/unzipped/39088031").mkdir(parents=True)
+    (stage / "ru/unzipped/.done").write_text("")
+    write(gh / "install/response/gridsetup.rsp", "".join(k + "=\n" for k in GRID_KEYS), 0o644)
+    write(gh / "gridSetup.sh", "#!/bin/bash\nprintf '%b\\n' '" + output.replace("\n", "\\n") + "'\nexit 1\n")
+    subprocess.run("chown -R %s:oinstall %s" % (p.grid_owner, p.grid_home), shell=True, check=True)
+    with pytest.raises(StepError):
+        runner.run(software.grid_install(p, p.servers[0]))
+    assert (gh / ".osib_patching").exists() is left

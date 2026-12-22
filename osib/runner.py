@@ -229,7 +229,7 @@ class Runner:
                 r = self.t.run(h, status_script(job, offset), timeout=90)
             except TransportError as exc:
                 lost += max(self.poll, 5.0)
-                self.log("connection lost (%s); the job keeps running on the server, retrying" % str(exc)[:120])
+                self.log("connection lost (%s); a running step goes on unless the server was restarted, retrying" % str(exc)[:120])
                 if lost > self.max_lost:
                     raise StepError("no connection to the server; run the step again to re-attach")
                 time.sleep(max(self.poll, 5.0))
