@@ -102,7 +102,7 @@ case "$k" in
   3.*|4.*) say "kernel $k: the in-kernel oracleasm driver is used" ;;
   *)       say "kernel $k: ASMLib uses io_uring"
            if [ -r /proc/sys/kernel/io_uring_disabled ] && [ "$(cat /proc/sys/kernel/io_uring_disabled)" != 0 ]; then
-             printf 'kernel.io_uring_disabled = 0\n' > /etc/sysctl.d/99-osib-io_uring.conf
+             printf 'kernel.io_uring_disabled = 0\n' > /etc/sysctl.d/99-io_uring.conf
              run sysctl -w kernel.io_uring_disabled=0
            fi ;;
 esac
@@ -124,7 +124,7 @@ run oracleasm listdisks
 """
 
 _UDEV = r"""
-rules=/etc/udev/rules.d/99-osib-oracleasm.rules
+rules=/etc/udev/rules.d/99-oracle-asm-disks.rules
 new=$(mktemp) || die "mktemp failed"
 prop() { udevadm info --query=property --name="$1" | sed -n "s/^$2=//p" | head -1; }
 make_disk() {

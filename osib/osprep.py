@@ -75,7 +75,7 @@ ensure_user() {
 }
 ensure_user @@oracle_user@@ dba,oper,backupdba,dgdba,kmdba,racdba,asmdba,asmoper,asmadmin
 @@grid_user_cmd@@
-managed_block /etc/security/limits.d/99-osib-oracle.conf limits <<'LIMITS'
+managed_block /etc/security/limits.d/99-oracle-limits.conf limits <<'LIMITS'
 @@limits@@
 LIMITS
 run install -d -m 775 -o @@owner@@ -g oinstall /u01 /u01/app

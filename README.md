@@ -105,7 +105,7 @@ The application offers Oracle Linux 7, 8 and 9. Releases older than 19c are the 
 
 - A disk is used only if it has no partitions, filesystem, LVM or ASM signature. Nothing is wiped.
 - Steps that change the host name or disks ask for confirmation.
-- Original configuration files are kept with the suffix `.osib.orig`.
+- Original configuration files are kept with the suffix `.before_install`.
 - Response files containing passwords are mode 600 and removed after use.
 - Server-side state and logs are in `/var/lib/osib/<project>/<step>/`.
 

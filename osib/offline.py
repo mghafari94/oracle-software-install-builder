@@ -43,14 +43,14 @@ offline_repo() {
   DVD=""; OFFLINE=(--disablerepo='*')
   find_dvd
   if [ -z "$DVD" ]; then say "no Oracle Linux @@major@@ DVD or ISO image found on the server"; return 0; fi
-  local repo="${OSIB_REPO_DIR:-/etc/yum.repos.d}/osib-dvd.repo" name path
+  local repo="${OSIB_REPO_DIR:-/etc/yum.repos.d}/oracle-linux-dvd.repo" name path
   : > "$repo" || die "cannot write $repo"
   for name in $([ @@major@@ -ge 8 ] && echo "BaseOS AppStream" || echo dvd); do
     path="$DVD/$name/"; [ "$name" = dvd ] && path="$DVD/"
-    printf '[osib_%s]\nname=Oracle Linux DVD %s\nbaseurl=file://%s\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-oracle\ngpgcheck=1\nenabled=0\n\n' \
+    printf '[dvd_%s]\nname=Oracle Linux DVD %s\nbaseurl=file://%s\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-oracle\ngpgcheck=1\nenabled=0\n\n' \
       "$name" "$name" "$path" >> "$repo"
   done
-  OFFLINE+=(--enablerepo='osib_*')
+  OFFLINE+=(--enablerepo='dvd_*')
   say "packages come from the Oracle Linux DVD at $DVD"
 }
 pm_install() {

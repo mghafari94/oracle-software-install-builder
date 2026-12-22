@@ -45,8 +45,8 @@ def make_dvd(tmp_path, version="9.4"):
 def test_install_uses_only_the_dvd_repositories(tmp_path):
     r, calls = run_shell(tmp_path, make_dvd(tmp_path), "pm_install unzip\n")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert calls == "--disablerepo=* --enablerepo=osib_* install -y unzip\n"
-    repo = (tmp_path / "osib-dvd.repo").read_text()
+    assert calls == "--disablerepo=* --enablerepo=dvd_* install -y unzip\n"
+    repo = (tmp_path / "oracle-linux-dvd.repo").read_text()
     assert "baseurl=file://%s/dvd/BaseOS/" % tmp_path in repo and "http" not in repo and "enabled=1" not in repo
 
 

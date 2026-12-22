@@ -40,10 +40,10 @@ def test_old_names_are_replaced_once(tmp_path):
     r = run(p, old, new, etc)
     assert r.returncode == 0 and "renamed" in r.stdout, r.stderr
     assert (etc / "hosts").read_text() == (
-        "1.2.3.4 other\n# BEGIN OSIB hosts\n1.2.3.5 db\n# END OSIB hosts\n# BEGIN DGB keep me\n")
-    assert (etc / "hosts.osib.orig").read_text() == "original\n"
-    assert (etc / "security/limits.d/99-osib-oracle.conf").read_text() == "# BEGIN OSIB limits\nx\n# END OSIB limits\n"
-    assert (etc / "udev/rules.d/99-osib-oracleasm.rules").exists()
+        "1.2.3.4 other\n# BEGIN hosts\n1.2.3.5 db\n# END hosts\n# BEGIN DGB keep me\n")
+    assert (etc / "hosts.before_install").read_text() == "original\n"
+    assert (etc / "security/limits.d/99-oracle-limits.conf").read_text() == "# BEGIN limits\nx\n# END limits\n"
+    assert (etc / "udev/rules.d/99-oracle-asm-disks.rules").exists()
     assert (tmp_path / "gh/.osib_grid_done").exists() and not (tmp_path / "gh/.dgb_grid_done").exists()
     assert (new / p.name / "os/done").exists() and not (old / p.name).exists()
     again = run(p, old, new, etc)
@@ -63,3 +63,14 @@ def test_nothing_is_renamed_while_an_old_step_runs(tmp_path):
     r = run(p, old, new, etc)
     assert "busy" in r.stdout and (old / p.name).exists() and not new.exists()
     assert "BEGIN DGB hosts" in (etc / "hosts").read_text()
+
+
+def test_an_installation_already_renamed_to_osib_loses_the_name_too(tmp_path):
+    p, old, new, etc = setup(tmp_path)
+    write(new / p.name / "upload/done")
+    write(etc / "hosts", "# BEGIN OSIB hosts\n1.2.3.5 db\n# END OSIB hosts\n")
+    write(etc / "yum.repos.d/osib-dvd.repo", "x")
+    r = run(p, old, new, etc)
+    assert r.returncode == 0, r.stderr
+    assert (etc / "hosts").read_text() == "# BEGIN hosts\n1.2.3.5 db\n# END hosts\n"
+    assert not (etc / "yum.repos.d/osib-dvd.repo").exists()

@@ -15,13 +15,13 @@ say()  { printf '%s\n' "$*"; }
 die()  { printf 'OSIB-ERROR %s\n' "$*"; exit 1; }
 run()  { printf '+ %s\n' "$*"; "$@" || die "command failed ($?): $1"; }
 # keep one pristine copy of a system file before the first change
-keep() { if [ -e "$1" ] && [ ! -e "$1.osib.orig" ]; then cp -p "$1" "$1.osib.orig"; fi; }
+keep() { if [ -e "$1" ] && [ ! -e "$1.before_install" ]; then cp -p "$1" "$1.before_install"; fi; }
 # replace the block owned by this tool inside a file
 managed_block() {
   local file="$1" tag="$2" tmp
   tmp=$(mktemp) || die "mktemp failed"
-  if [ -f "$file" ]; then keep "$file"; sed "/^# BEGIN OSIB $tag\$/,/^# END OSIB $tag\$/d" "$file" > "$tmp"; fi
-  { printf '# BEGIN OSIB %s\n' "$tag"; cat; printf '# END OSIB %s\n' "$tag"; } >> "$tmp"
+  if [ -f "$file" ]; then keep "$file"; sed "/^# BEGIN $tag\$/,/^# END $tag\$/d" "$file" > "$tmp"; fi
+  { printf '# BEGIN %s\n' "$tag"; cat; printf '# END %s\n' "$tag"; } >> "$tmp"
   if [ -f "$file" ]; then cat "$tmp" > "$file" || die "cannot write $file"; else install -m 644 "$tmp" "$file" || die "cannot write $file"; fi
   rm -f "$tmp"
 }
