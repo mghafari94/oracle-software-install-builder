@@ -141,10 +141,8 @@ def test_an_interrupted_release_update_needs_a_fresh_home(env):
     with pytest.raises(StepError, match="returned 1"):
         runner.run(software.grid_install(p, p.servers[0]))
     assert (gh / ".osib_patching").exists()
-    with pytest.raises(StepError, match="Unpack Grid Infrastructure"):
-        runner.run(software.grid_install(p, p.servers[0]))
     with contextlib.suppress(StepError):                  # later parts of the step need a real Grid home
-        runner.run(software.grid_unzip(p, p.servers[0]))
+        runner.run(software.grid_install(p, p.servers[0]))
     assert (gh / "gridSetup.sh").read_text() == "fresh" and not (gh / ".osib_patching").exists()
     assert len(list(ROOT.glob("gh.interrupted.*"))) == 1
 

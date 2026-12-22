@@ -60,9 +60,8 @@ step that finished while the application was closed counts as completed. **Run s
 before running it again.
 
 If the server is restarted (or the installer is killed) while a Release Update is being applied, the home is half patched.
-The application does not patch it again: for Grid Infrastructure run **Unpack Grid Infrastructure** once more, which keeps
-the old folder as `<home>.interrupted.<time>` and unzips a fresh one. The database step does this by itself. Delete the
-old folder after a successful installation.
+The next run of the installation step notices this, keeps the old folder as `<home>.interrupted.<time>`, unzips a fresh
+home and continues. Delete the old folder after a successful installation.
 
 ## No internet needed
 

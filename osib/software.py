@@ -153,6 +153,18 @@ rsp_set "$rsp" optional false executeRootScript oracle.install.crs.rootconfig.ex
 """
 
 
+def _fresh_grid_home(p: Project, s: Server) -> str:
+    """Before an installation: unpack the Grid home again by itself when a restart left it half patched, or when
+    it was emptied, so the user does not have to repair anything by hand."""
+    if not RELEASES[p.release].image_grid:
+        return ""
+    return fill("""if [ ! -e @@gh@@/.osib_grid_root ] && { [ -e @@gh@@/.osib_patching ] || [ ! -e @@gh@@/gridSetup.sh ]; }; then
+say "the Grid home is not ready for the installation; unpacking it again first"
+@@unzip@@
+fi
+""", gh=q(p.grid_home), unzip=grid_unzip(p, s).script.strip("\n"))
+
+
 def grid_install(p: Project, s: Server) -> Step:
     rel = RELEASES[p.release]
     setup_dir = p.grid_home if rel.image_grid else p.stage_dir + "/unpacked_grid/grid"
@@ -200,12 +212,11 @@ printf 'oracle.assistants.asm|S_ASMPASSWORD=%s\\noracle.assistants.asm|S_ASMMONI
   run @@gh@@/perl/bin/perl -I@@gh@@/perl/lib -I@@gh@@/crs/install @@gh@@/crs/install/roothas.pl
 fi
 """, gh=q(p.grid_home))
-    body = _ru_prepare(p) + fill("""
+    body = _fresh_grid_home(p, s) + _ru_prepare(p) + fill("""
 if [ -x @@gh@@/bin/crsctl ] && @@gh@@/bin/crsctl check has >/dev/null 2>&1 && [ -e @@gh@@/.osib_grid_done ]; then
   say "Oracle Restart is already configured"; exit 0
 fi
 if [ ! -e @@gh@@/.osib_grid_root ]; then
-[ ! -e @@gh@@/.osib_patching ] || die "the Release Update did not finish in the Grid home. Select 'Unpack Grid Infrastructure', press Run selected, then continue"
 """, gh=q(p.grid_home)) + install + _root_scripts(p, p.grid_home) + roothas + fill("""  : > @@gh@@/.osib_grid_root
 fi
 """, gh=q(p.grid_home)) + config + fill("""
