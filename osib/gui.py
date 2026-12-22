@@ -259,7 +259,7 @@ class MainWindow(QMainWindow):
         bar = QHBoxLayout()
         bar.addStretch()
         back = button("Back", lambda: self.navigate(max(0, self.pages.currentIndex() - 1)))
-        forward = button("Next", lambda: self.navigate(min(len(NAV) - 1, self.pages.currentIndex() + 1)), True)
+        forward = self.forward = button("Next", self._forward, True)
         bar.addWidget(back)
         bar.addWidget(forward)
         # switched off while something runs on a server: no page change and no other project meanwhile
@@ -385,6 +385,28 @@ class MainWindow(QMainWindow):
         toggled(True)
         return panel
 
+    def _complete(self) -> bool:
+        return bool(self.plan) and all(self.status.get(s.key) == "done" for s in self.plan)
+
+    def _update_forward(self) -> None:
+        """Next moves through the pages; on the last one it becomes Finish once every step is completed."""
+        if getattr(self, "forward", None) is None:
+            return
+        last = self.pages.currentIndex() == len(NAV) - 1
+        self.forward.setText("Finish" if last and self._complete() else "Next")
+        self.forward.setEnabled(self.thread is None and (not last or self._complete()))
+
+    def _forward(self) -> None:
+        page = self.pages.currentIndex()
+        if page < len(NAV) - 1:
+            self.navigate(page + 1)
+        elif self._complete() and QMessageBox.question(
+                self, "Installation complete",
+                "All %d steps are completed. The software is installed and no database was created.\n\n"
+                "Close the application?" % len(self.plan),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes) == QMessageBox.Yes:
+            self.close()
+
     def go(self, page: int) -> None:
         if self.thread is None:
             self.from_form(quiet=True)
@@ -394,6 +416,7 @@ class MainWindow(QMainWindow):
         self._update_status()
 
     # ------------------------------------------------------------ required information
+
     def missing(self):
         passwords = {role: f.password.text() for role, f in self.forms.items()}
         return guide.problems(self.project, passwords, self.pw_asm.text(), self.pw_os.text())
@@ -492,6 +515,7 @@ class MainWindow(QMainWindow):
         else:
             text = "All steps completed" if self.plan else "-"
         self.stats["next"].set_value(text)
+        self._update_forward()
 
     # ------------------------------------------------------------ pages
     def _page(self, heading: str):
@@ -1411,6 +1435,7 @@ class MainWindow(QMainWindow):
         for b in self.busy_off + tuple(self.locked_while_busy):
             b.setEnabled(True)
         self.btn_cancel.setEnabled(False)
+        self._update_forward()
         on_ok, on_error = self._callbacks
         if error:
             self._log("ERROR: " + error)

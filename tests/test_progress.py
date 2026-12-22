@@ -136,5 +136,23 @@ def test_the_page_cannot_be_changed_while_a_step_runs(monkeypatch):
     release.set()
     for _ in range(5):
         pump(w)
-    assert all(x.isEnabled() for x in w.locked_while_busy)
+    # on the last page Next stays off until the plan is completed
+    assert all(x.isEnabled() for x in w.locked_while_busy if x is not w.forward)
+    assert not w.forward.isEnabled()
     w.close()
+
+
+def test_next_becomes_finish_when_everything_is_done(monkeypatch):
+    w = window()
+    w.go(6)
+    assert w.forward.text() == "Next" and not w.forward.isEnabled()
+    for s in w.plan:
+        w._set_step(s.key, "done")
+    assert w.forward.text() == "Finish" and w.forward.isEnabled()
+    closed = []
+    monkeypatch.setattr(w, "close", lambda: closed.append(True))
+    monkeypatch.setattr(gui.QMessageBox, "question", lambda *a: gui.QMessageBox.Yes)
+    w.forward.click()
+    assert closed
+    w.go(2)
+    assert w.forward.text() == "Next" and w.forward.isEnabled()
