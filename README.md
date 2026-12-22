@@ -4,6 +4,10 @@ A Windows desktop application that prepares Oracle Linux servers over SSH and in
 (Oracle Restart), ASM disk groups and the Oracle database software. It stops at **software only**: no database is
 created and Data Guard is not configured. Use DG Builder, a separate application, for the standby and Data Guard.
 
+**Built for on-premises environments:** the application installs Oracle software on your own local servers. Neither the
+servers nor the installation needs internet access; all installer files and packages come from your computer and the
+Oracle Linux DVD (see [No internet needed](#no-internet-needed)).
+
 ## Screenshots
 
 ### Home
