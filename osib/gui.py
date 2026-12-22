@@ -173,6 +173,7 @@ class MainWindow(QMainWindow):
         self.status: dict = {}
         self.thread = None
         self.transport = None
+        self.adjusting = False        # True while impossible choices are being moved away from
         self.server_os = 0            # Oracle Linux major reported by the servers, 0 until asked
         self.asker = HostKeyAsker(self)
         self.theme = ThemeController(QApplication.instance(), QSettings("OracleSoftwareInstallBuilder", "OracleSoftwareInstallBuilder"))
@@ -532,6 +533,7 @@ class MainWindow(QMainWindow):
         rel = catalog.RELEASES.get(self.release.currentData())
         if not rel or not hasattr(self, "hint"):
             return
+        self._apply_support(rel)
         asm = self.storage.currentData() == ASM
         self.method.setEnabled(asm)
         self.partition.setEnabled(asm)
@@ -541,6 +543,38 @@ class MainWindow(QMainWindow):
             problems.append(catalog.method_error(rel, self.method.currentData(), self.os_major.currentData()))
         problems = [p for p in problems if p]
         self.hint.setText("Cannot continue: " + "\n".join(problems) if problems else rel.note)
+
+    def _apply_support(self, rel) -> None:
+        """Grey out what cannot work with the choices above it and move off a choice that became impossible."""
+        if self.adjusting:
+            return
+        self.adjusting = True
+        try:
+            for storage_kind, uses_grid in ((ASM, True), (FS, False)):
+                allowed = rel.grid_os if uses_grid else rel.db_os
+                self.storage.set_reason(storage_kind, "" if allowed else "Not available for %s" % rel.key)
+            if not self.storage.usable(self.storage.currentData()):
+                select(self.storage, FS)
+            asm = self.storage.currentData() == ASM
+            allowed = rel.grid_os if asm else rel.db_os
+            for major in (7, 8, 9):
+                error = catalog.os_error(rel, major, asm)
+                self.os_major.set_reason(major, "Not supported for %s" % rel.key if error else "", error or "")
+            major = self.os_major.currentData()
+            # what a server reported is a fact: keep it selected and let the message explain
+            if major not in allowed and major != self.server_os and allowed:
+                select(self.os_major, max(allowed))
+                major = self.os_major.currentData()
+            for method in catalog.ASM_METHODS:
+                error = catalog.method_error(rel, method, major)
+                short = ""
+                if error:
+                    short = "Not available for %s" % rel.key if not rel.afd else "Not on Oracle Linux %d" % major
+                self.method.set_reason(method, short, error or "")
+            if not self.method.usable(self.method.currentData()):
+                select(self.method, catalog.ASMLIB)
+        finally:
+            self.adjusting = False
 
     def _show_owners(self, choice: bool) -> None:
         """Offer the choice of owners where it exists, and show the grid user only when there is one."""
@@ -930,8 +964,8 @@ class MainWindow(QMainWindow):
         self.detected.hide()
         self._pick_card(card)
         select(self.release, p.release)
-        select(self.os_major, p.os_major)
         select(self.storage, p.storage)
+        select(self.os_major, p.os_major)
         select(self.method, p.asm_method)
         select(self.user_model, p.user_model)
         self.partition.setChecked(p.partition_disks)

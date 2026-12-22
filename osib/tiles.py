@@ -18,6 +18,12 @@ def _label(text: str, name: str, wrap: bool = False) -> QLabel:
     return lab
 
 
+def blend(colour: str, base: str, amount: float) -> str:
+    """``amount`` of colour mixed into base; used to fade what is not selected."""
+    a, b = (int(colour[i:i + 2], 16) for i in (1, 3, 5)), (int(base[i:i + 2], 16) for i in (1, 3, 5))
+    return "#%02X%02X%02X" % tuple(round(x * amount + y * (1 - amount)) for x, y in zip(a, b))
+
+
 class Tile(QPushButton):
     """A large coloured button with an icon, a title, a line of text and a status badge."""
 
@@ -41,8 +47,12 @@ class Tile(QPushButton):
         top.addWidget(self.badge)
         lay.addLayout(top)
         lay.addStretch()
-        lay.addWidget(_label(title, "version" if big else "tile_title"))
-        lay.addWidget(_label(text, "tile_text", True))
+        self.head = _label(title, "version" if big else "tile_title")
+        self.sub = _label(text, "tile_text", True)
+        lay.addWidget(self.head)
+        lay.addWidget(self.sub)
+        self.mode = "light"
+        self.toggled.connect(lambda _on: self.recolor(self.mode))
         self.height_px, self.width_px = (140, 110) if big else (160, 220)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
@@ -51,11 +61,19 @@ class Tile(QPushButton):
         self.badge.setVisible(bool(text))
 
     def recolor(self, mode: str) -> None:
+        self.mode = mode
         c = COLORS[mode]
+        tone = c[self.colour]
+        faded = self.isCheckable() and not self.isChecked()       # the home tiles are never faded
+        fill = blend(tone, c["card"], 0.12) if faded else tone
+        edge = blend(tone, c["card"], 0.35) if faded else "rgba(255,255,255,0.12)"
         self.setStyleSheet("QPushButton#tile { min-height: %dpx; min-width: %dpx; padding: 0; }"
-                           "QPushButton#tile { background: %s; border: 1px solid rgba(255,255,255,0.12); }"
-                           "QPushButton#tile:hover { border: 2px solid rgba(255,255,255,0.6); }"
-                           "QPushButton#tile:checked { border: 4px solid %s; }" % (self.height_px, self.width_px, c[self.colour], c["text"]))
+                           "QPushButton#tile { background: %s; border: 1px solid %s; }"
+                           "QPushButton#tile:hover { border: 2px solid %s; }"
+                           "QPushButton#tile:checked { border: 4px solid %s; }"
+                           % (self.height_px, self.width_px, fill, edge, tone, c["text"]))
+        for label in (self.head, self.sub):
+            label.setStyleSheet("color: %s;" % c["muted"] if faded else "")
 
 
 class ChoiceTile(QPushButton):
@@ -86,7 +104,20 @@ class ChoiceTile(QPushButton):
         words.addStretch()
         lay.addLayout(words, 1)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.text, self.reason = text, ""
         self.toggled.connect(lambda _on: self._paint())
+
+    def set_reason(self, reason: str, detail: str = "") -> None:
+        """An option that cannot work here is greyed out and says why; an empty reason frees it."""
+        self.reason = reason
+        self.sub.setText(reason or self.text)
+        if reason and not self.text:
+            self.layout().itemAt(1).layout().insertWidget(2, self.sub)
+        self.sub.setVisible(bool(reason or self.text))
+        self.setToolTip(detail)
+        self.setEnabled(not reason)
+        self.setCursor(Qt.ForbiddenCursor if reason else Qt.PointingHandCursor)
+        self._paint()
 
     def recolor(self, mode: str) -> None:
         self.mode = mode
@@ -100,16 +131,22 @@ class ChoiceTile(QPushButton):
     def _paint(self) -> None:
         c = COLORS[self.mode]
         on, live = self.isChecked(), self.isEnabled()
-        tone = c[self.colour] if live else c["line"]
-        fill, ink, soft = (tone, "#FFFFFF", "#FFFFFF") if on and live else (c["card"], c["text"], c["muted"])
+        if not live:                      # grey: cannot be chosen
+            fill, ink, soft, stripe, edge = blend(c["muted"], c["card"], 0.16), c["muted"], c["muted"], c["line"], c["line"]
+        elif on:
+            tone = c[self.colour]
+            fill, ink, soft, stripe, edge = tone, "#FFFFFF", "#FFFFFF", tone, tone
+        else:                             # free but not chosen: pale
+            fill, ink, soft, stripe, edge = (c["card"], c["muted"], c["muted"],
+                                             blend(c[self.colour], c["card"], 0.35), c["line"])
+        hover = c[self.colour] if live else c["line"]
         self.setStyleSheet("QPushButton#tile { min-height: 70px; max-height: 70px; min-width: 120px; padding: 0; }"
                            "QPushButton#tile { background: %s; border: 1px solid %s; border-left: 6px solid %s; }"
                            "QPushButton#tile:hover { border: 2px solid %s; border-left: 6px solid %s; }"
-                           % (fill, c["line"], tone, tone, tone))
-        self.head.setStyleSheet("color: %s; font-weight: 600;" % (ink if live else c["muted"]))
+                           % (fill, edge, stripe, hover, hover if live else stripe))
+        self.head.setStyleSheet("color: %s; font-weight: 600;" % ink)
         self.sub.setStyleSheet("color: %s;" % soft)
-        glyph_ink = "#FFFFFF" if on and live else (c["text"] if live else c["muted"])
-        self.picture.setPixmap(icons.pixmap("check" if on else self.glyph, 26, glyph_ink))
+        self.picture.setPixmap(icons.pixmap("check" if on else self.glyph, 26, ink))
 
 
 class TileGroup(QWidget):
@@ -136,6 +173,13 @@ class TileGroup(QWidget):
         self.row.addWidget(tile, 1)
         if self.index < 0:
             self.setCurrentIndex(0)
+
+    def set_reason(self, data, reason: str, detail: str = "") -> None:
+        if data in self.values:
+            self.tiles[self.values.index(data)].set_reason(reason, detail)
+
+    def usable(self, data) -> bool:
+        return data in self.values and not self.tiles[self.values.index(data)].reason
 
     def clear(self) -> None:
         for tile in self.tiles:
