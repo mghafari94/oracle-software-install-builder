@@ -4,6 +4,40 @@ A Windows desktop application that prepares Oracle Linux servers over SSH and in
 (Oracle Restart), ASM disk groups and the Oracle database software. It stops at **software only**: no database is
 created and Data Guard is not configured. Use DG Builder, a separate application, for the standby and Data Guard.
 
+## Screenshots
+
+### Home
+
+![Home](docs/screenshots/01-home.png)
+
+### Release: Oracle AI Database 26ai
+
+![Release: Oracle AI Database 26ai](docs/screenshots/02-release-26ai.png)
+
+### Release: Oracle 19c
+
+![Release: Oracle 19c](docs/screenshots/03-release-19c.png)
+
+### Servers, with the check for missing information
+
+![Servers, with the check for missing information](docs/screenshots/04-servers.png)
+
+### Installer files, sorted and detected automatically
+
+![Installer files, sorted and detected automatically](docs/screenshots/05-installer-files.png)
+
+### ASM disks
+
+![ASM disks](docs/screenshots/06-asm-disks.png)
+
+### Settings
+
+![Settings](docs/screenshots/07-settings.png)
+
+### Build: every step completed
+
+![Build: every step completed](docs/screenshots/08-build.png)
+
 ## Status: please read first
 
 Version 1.0.0 has **not** been run against a real Oracle installer or a real Oracle Linux server.
