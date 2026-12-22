@@ -49,6 +49,12 @@ Build a single `.exe` with `build_windows.bat`.
 **Next** and the page list do not move past a page that still misses required information: the window stays there,
 says what is missing and puts the cursor in that input. **Back** is always allowed.
 
+## Software owners
+
+19c, 21c and 26ai are installed with one user, `oracle`, for Grid Infrastructure and the database. For 11g and 12c the
+Release page offers two users (`grid` and `oracle`, the default) or `oracle` only. (Oracle's guides also allow and
+recommend separate owners for 19c and later; this tool uses one owner there by design.)
+
 ## What each server ends up with
 
 - Operating system prepared (host name, hosts file, preinstall package, users, limits, directories).

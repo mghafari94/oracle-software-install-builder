@@ -500,6 +500,13 @@ class MainWindow(QMainWindow):
         self.method = section("ASM disk method", TileGroup("t4", "disk", [
             (catalog.ASMLIB, "ASMLib", "oracleasm packages from your zips"), (catalog.UDEV, "udev", "Persistent udev rules"),
             (catalog.AFD, "ASMFD", "ASM Filter Driver")]))
+        self.user_label = QLabel("Software owners (releases before 19c)")
+        self.user_label.setObjectName("card_title")
+        v.addWidget(self.user_label)
+        self.user_model = TileGroup("t2", "profile", [
+            ("separate", "Two users: grid and oracle", "grid owns Grid Infrastructure and ASM, oracle the database"),
+            ("single", "One user: oracle", "oracle owns Grid Infrastructure and the database")])
+        v.addWidget(self.user_model)
         self.partition = QCheckBox("Create one partition on each disk (recommended)")
         v.addWidget(self.partition)
         self.hint = QLabel()
@@ -508,7 +515,7 @@ class MainWindow(QMainWindow):
         v.addWidget(self.hint)
         v.addStretch()
         self.release.currentIndexChanged.connect(lambda _=0: self._update_hint())
-        for c in (self.os_major, self.storage, self.method):
+        for c in (self.os_major, self.storage, self.method, self.user_model):
             c.currentIndexChanged.connect(lambda _=0: self._update_hint())
         return w
 
@@ -528,11 +535,23 @@ class MainWindow(QMainWindow):
         asm = self.storage.currentData() == ASM
         self.method.setEnabled(asm)
         self.partition.setEnabled(asm)
+        self._show_owners(asm and rel.key in ("11.2", "12.1", "12.2"))
         problems = [catalog.os_error(rel, self.os_major.currentData(), asm)]
         if asm:
             problems.append(catalog.method_error(rel, self.method.currentData(), self.os_major.currentData()))
         problems = [p for p in problems if p]
         self.hint.setText("Cannot continue: " + "\n".join(problems) if problems else rel.note)
+
+    def _show_owners(self, choice: bool) -> None:
+        """Offer the choice of owners where it exists, and show the grid user only when there is one."""
+        self.user_label.setVisible(choice)
+        self.user_model.setVisible(choice)
+        if not hasattr(self, "fields"):
+            return
+        two = choice and self.user_model.currentData() == "separate"
+        form = self.owner_form
+        form.setRowVisible(self.fields["grid_user"], two)
+        form.labelForField(self.fields["oracle_user"]).setText("Database software owner" if two else "Software owner")
 
     def _page_servers(self) -> QWidget:
         w, v = self._page("Servers")
@@ -846,6 +865,7 @@ class MainWindow(QMainWindow):
             self.fields[key] = widget
             form.addRow(label, widget)
 
+        self.owner_form = forms[0]
         add(forms[0], "oracle_user", "Database software owner")
         add(forms[0], "grid_user", "Grid software owner")
         add(forms[0], "oracle_base", "ORACLE_BASE")
@@ -913,6 +933,7 @@ class MainWindow(QMainWindow):
         select(self.os_major, p.os_major)
         select(self.storage, p.storage)
         select(self.method, p.asm_method)
+        select(self.user_model, p.user_model)
         self.partition.setChecked(p.partition_disks)
         self._fill_servers()
         for kind, lst in self.media.items():
@@ -936,6 +957,7 @@ class MainWindow(QMainWindow):
         p.os_major = self.os_major.currentData()
         p.storage = self.storage.currentData()
         p.asm_method = self.method.currentData()
+        p.user_model = self.user_model.currentData()
         p.partition_disks = self.partition.isChecked()
         for s in p.servers:
             f = self.forms.get(s.role)

@@ -102,7 +102,7 @@ ensure_user() {
     if [ -n "${DGB_OS_PW:-}" ]; then printf '%s:%s\n' "$u" "$DGB_OS_PW" | chpasswd || die "cannot set the password of $u"; fi
   fi
 }
-ensure_user @@oracle_user@@ dba,oper,backupdba,dgdba,kmdba,racdba,asmdba,asmadmin
+ensure_user @@oracle_user@@ dba,oper,backupdba,dgdba,kmdba,racdba,asmdba,asmoper,asmadmin
 @@grid_user_cmd@@
 managed_block /etc/security/limits.d/99-dgb-oracle.conf limits <<'LIMITS'
 @@limits@@
@@ -159,21 +159,21 @@ def steps(p: Project, s: Server) -> list:
     out.append(Step("packages", "Preinstall RPM and packages", s.role, fill(
         _PACKAGES, stage=q(p.stage_dir), preinstall=rel.preinstall)))
 
-    owner = p.grid_user if grid else p.oracle_user
+    owner = p.grid_owner if grid else p.oracle_user
     dirs = [("775", p.oracle_user, p.oracle_base), ("775", p.oracle_user, p.oracle_home)]
     grid_cmd = ""
     limits = _limits(p.oracle_user)
     if grid:
-        if p.grid_user != p.oracle_user:
-            grid_cmd = "ensure_user %s asmadmin,asmdba,asmoper,dba,racdba" % q(p.grid_user)
-            limits += "\n" + _limits(p.grid_user)
-        dirs += [("775", p.grid_user, p.grid_base), ("755", p.grid_user, p.grid_home)]
+        if p.grid_owner != p.oracle_user:
+            grid_cmd = "ensure_user %s asmadmin,asmdba,asmoper,dba,racdba" % q(p.grid_owner)
+            limits += "\n" + _limits(p.grid_owner)
+        dirs += [("775", p.grid_owner, p.grid_base), ("755", p.grid_owner, p.grid_home)]
     dirs.append(("775", owner, p.inventory))
     dir_cmds = "\n".join("run install -d -m %s -o %s -g oinstall %s" % (m, q(u), q(d)) for m, u, d in dirs)
     body = fill(_USERS, oracle_user=q(p.oracle_user), grid_user_cmd=grid_cmd, limits=limits, owner=q(owner),
                 dirs=dir_cmds, stage=q(p.stage_dir))
     body += fill(_PROFILE, user=q(p.oracle_user), tag="db", base=p.oracle_base, home=p.oracle_home, sid="")
-    if grid and p.grid_user != p.oracle_user:
-        body += fill(_PROFILE, user=q(p.grid_user), tag="grid", base=p.grid_base, home=p.grid_home, sid="export ORACLE_SID=+ASM\n")
+    if grid and p.grid_owner != p.oracle_user:
+        body += fill(_PROFILE, user=q(p.grid_owner), tag="grid", base=p.grid_base, home=p.grid_home, sid="export ORACLE_SID=+ASM\n")
     out.append(Step("users", "Groups, users, limits and directories", s.role, body, secrets=("os",)))
     return out

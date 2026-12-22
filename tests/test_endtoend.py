@@ -46,7 +46,7 @@ def env():
     oh, gh = Path(p.oracle_home), Path(p.grid_home)
     oh.mkdir(parents=True)
     gh.mkdir(parents=True)
-    subprocess.run("chown -R oracle:oinstall %s; chown -R grid:oinstall %s" % (p.oracle_base, p.grid_home),
+    subprocess.run("chown -R oracle:oinstall %s; chown -R %s:oinstall %s" % (p.oracle_base, p.grid_owner, p.grid_home),
                    shell=True, check=True)
     lines = []
     runner = Runner(p, LocalTransport(), dict(SECRET), lines.append, state_dir=str(ROOT / "state"), poll=0.2)
@@ -87,7 +87,7 @@ def test_grid_install_writes_the_response_file(env):
     write(gh / "gridSetup.sh", '#!/bin/bash\necho "$*" >> /tmp/dgbstub/grid.log\nfor a; do case $a in *.rsp) cp "$a" /tmp/dgbstub/grid.rsp;; esac; done\n')
     write(gh / "root.sh", "#!/bin/bash\n:\n")
     write(gh / "bin/crsctl", "#!/bin/bash\nexit 0\n")
-    subprocess.run("chown -R grid:oinstall %s" % p.grid_home, shell=True, check=True)
+    subprocess.run("chown -R %s:oinstall %s" % (p.grid_owner, p.grid_home), shell=True, check=True)
     runner.run(software.grid_install(p, p.servers[0]))
     rsp = read("grid.rsp")
     assert "oracle.install.option=HA_CONFIG" in rsp

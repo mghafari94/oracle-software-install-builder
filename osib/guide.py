@@ -12,7 +12,7 @@ RELEASE, SERVERS, FILES, DISKS, SETTINGS = 1, 2, 3, 4, 5
 _SERVER_FIELDS = (("SSH address", "address"), ("SSH port", "port"), ("host name", "hostname"),
                   ("domain", "domain"), ("IPv4 address", "ip"))
 _ORDER = ("address", "port", "password", "key", "hostname", "domain", "ip")
-_SETTINGS_FIELDS = (("database OS user", "oracle_user"), ("grid OS user", "grid_user"), ("ORACLE_BASE must", "oracle_base"),
+_SETTINGS_FIELDS = (("database OS user", "oracle_user"), ("grid OS user", "grid_user"), ("user model", "oracle_user"), ("ORACLE_BASE must", "oracle_base"),
                     ("ORACLE_HOME", "oracle_home"), ("inventory", "inventory"), ("stage directory", "stage_dir"),
                     ("grid base", "grid_base"), ("grid home", "grid_home"), ("listener port", "listener_port"),
                     ("CV_ASSUME_DISTID", "cv_assume_distid"), ("redundancy", "redundancy"),

@@ -79,16 +79,16 @@ def _distid(p: Project) -> str:
 def grid_unzip(p: Project, s: Server) -> Step:
     rel = RELEASES[p.release]
     if rel.image_grid:
-        body = _unzip(p, p.grid_user, "grid", p.grid_home, p.grid_home + "/gridSetup.sh")
-        body += _opatch(p, p.grid_user, p.grid_home)
+        body = _unzip(p, p.grid_owner, "grid", p.grid_home, p.grid_home + "/gridSetup.sh")
+        body += _opatch(p, p.grid_owner, p.grid_home)
         body += fill("""
 rpm_file=$(find @@gh@@/cv/rpm -name 'cvuqdisk-*.rpm' | head -1)
 if [ -n "$rpm_file" ] && ! rpm -q cvuqdisk >/dev/null 2>&1; then CVUQDISK_GRP=oinstall run rpm -Uvh "$rpm_file"; fi
 """, gh=q(p.grid_home))
     else:
         stage = p.stage_dir + "/unpacked_grid"
-        body = "run install -d -m 775 -o %s -g oinstall %s\n" % (q(p.grid_user), q(stage))
-        body += _unzip(p, p.grid_user, "grid", stage, stage + "/grid/runInstaller")
+        body = "run install -d -m 775 -o %s -g oinstall %s\n" % (q(p.grid_owner), q(stage))
+        body += _unzip(p, p.grid_owner, "grid", stage, stage + "/grid/runInstaller")
         body += fill("""
 rpm_file=$(find @@stage@@/grid/rpm -name 'cvuqdisk-*.rpm' | head -1)
 if [ -n "$rpm_file" ] && ! rpm -q cvuqdisk >/dev/null 2>&1; then CVUQDISK_GRP=oinstall run rpm -Uvh "$rpm_file"; fi
@@ -140,7 +140,7 @@ def grid_install(p: Project, s: Server) -> Step:
     env = dict(SECRET_ENV)
     if p.media.get("ru"):
         env["DGB_RU"] = '"$ru_dir"'
-    install = as_user(p.grid_user, rsp + run_installer + """rc=$?
+    install = as_user(p.grid_owner, rsp + run_installer + """rc=$?
 rm -f "$rsp"
 installer_ok $rc || die "the Grid installer returned $rc; read its log named above"
 """, env)
@@ -150,13 +150,13 @@ cfg=$HOME/dgb_grid_tools.rsp
 trap 'rm -f "$cfg"' EXIT
 """
     if rel.image_grid:
-        config = as_user(p.grid_user, rsp + run_installer.replace(" -silent ", " -executeConfigTools -silent ").replace(
+        config = as_user(p.grid_owner, rsp + run_installer.replace(" -silent ", " -executeConfigTools -silent ").replace(
             ' -applyRU "$DGB_RU"', "") + """rc=$?
 rm -f "$rsp"
 installer_ok $rc || die "the configuration assistants returned $rc"
 """, env)
     else:
-        config = as_user(p.grid_user, config_rsp + fill("""
+        config = as_user(p.grid_owner, config_rsp + fill("""
 printf 'oracle.assistants.asm|S_ASMPASSWORD=%s\\noracle.assistants.asm|S_ASMMONITORPASSWORD=%s\\n' "$DGB_ASM_PW" "$DGB_ASM_PW" > "$cfg"
 @@gh@@/cfgtoollogs/configToolAllCommands RESPONSE_FILE="$cfg" || die "the configuration assistants failed"
 """, gh=q(p.grid_home)), SECRET_ENV)
@@ -199,7 +199,7 @@ SQL
 fi
 """, dg=p.fra_dg, redundancy=redundancy, disks=disks, au=p.au_size,
             compat=", 'compatible.asm'='%s', 'compatible.rdbms'='%s'" % (_compat(p), _compat(p)))
-    body = as_user(p.grid_user, fill("""
+    body = as_user(p.grid_owner, fill("""
 export ORACLE_HOME=@@gh@@ ORACLE_SID=+ASM
 export PATH=$ORACLE_HOME/bin:$PATH
 if ! srvctl config listener >/dev/null 2>&1; then

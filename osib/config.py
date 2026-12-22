@@ -57,12 +57,13 @@ class Project:
 
     oracle_user: str = "oracle"
     grid_user: str = "grid"
+    user_model: str = "separate"   # releases before 19c only: single (oracle) | separate (grid and oracle)
     oracle_base: str = "/u01/app/oracle"
     oracle_home: str = ""
     grid_base: str = "/u01/app/grid"
     grid_home: str = ""
     inventory: str = "/u01/app/oraInventory"
-    stage_dir: str = "/u01/dgb_media"
+    stage_dir: str = "/u01/stage"
     configure_repo: bool = False
     iso_mount: str = "/mnt/oracle_dvd"
 
@@ -94,6 +95,16 @@ class Project:
     @property
     def uses_grid(self) -> bool:
         return self.storage == ASM
+
+    @property
+    def offers_two_users(self) -> bool:
+        """19c and later are installed with one owner; only older releases let the user choose."""
+        return self.release in ("11.2", "12.1", "12.2")
+
+    @property
+    def grid_owner(self) -> str:
+        """The OS user that owns Grid Infrastructure and ASM."""
+        return self.grid_user if self.offers_two_users and self.user_model == "separate" else self.oracle_user
 
     def diskgroups(self, s: Server) -> Dict[str, List[Disk]]:
         out: Dict[str, List[Disk]] = {}
@@ -137,7 +148,10 @@ class Project:
             need(len(values) == len(set(values)), "the %s of the servers must differ" % label)
 
         need(bool(_USER.match(self.oracle_user)) and self.oracle_user != "root", "database OS user is invalid")
-        need(bool(_USER.match(self.grid_user)) and self.grid_user != "root", "grid OS user is invalid")
+        need(self.user_model in ("single", "separate"), "user model must be single or separate")
+        if self.uses_grid and self.offers_two_users and self.user_model == "separate":
+            need(bool(_USER.match(self.grid_user)) and self.grid_user not in ("root", self.oracle_user),
+                 "grid OS user is invalid (it must differ from the database user)")
         paths = {"ORACLE_BASE": self.oracle_base, "ORACLE_HOME": self.oracle_home, "inventory": self.inventory,
                  "stage directory": self.stage_dir}
         if self.uses_grid:

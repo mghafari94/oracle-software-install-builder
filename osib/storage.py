@@ -195,7 +195,7 @@ def step(p: Project, s: Server) -> Step:
     verify = "\n".join('[ -b /dev/oracleasm/%s ] || die "/dev/oracleasm/%s was not created"\nrun ls -lL /dev/oracleasm/%s'
                        % (d.label, d.label, d.label) for d in s.disks)
     template = {catalog.ASMLIB: _ASMLIB, catalog.UDEV: _UDEV, catalog.AFD: _AFD}[p.asm_method]
-    body = _PARTITION + fill(template, stage=q(p.stage_dir), grid_user=q(p.grid_user),
+    body = _PARTITION + fill(template, stage=q(p.stage_dir), grid_user=q(p.grid_owner),
                              partition=1 if p.partition_disks else 0, disks=calls, verify=verify,
                              grid_home=q(p.grid_home))
     listing = ", ".join("%s (%s)" % (d.device, d.label) for d in s.disks)
