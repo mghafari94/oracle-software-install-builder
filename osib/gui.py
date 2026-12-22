@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QList
                                QSizePolicy, QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from . import __version__, appicon, catalog, guide, icons, media, storage
-from .build import build_plan
+from .build import build_plan, read_progress
 from .config import ASM, FS, MAX_SERVERS, Disk, Project, Server, password_error
 from .runner import Runner, StepError
 from .shell import PREAMBLE
@@ -1252,14 +1252,14 @@ class MainWindow(QMainWindow):
 
         def work(log):
             runner = self._runner(log)
-            found = runner.states(self.plan)
+            plan, found = read_progress(self.project, self.plan, runner)
             others = {}
             if not any(found.values()) and self.fresh_name != self.project.name:
                 others = runner.other_progress(self.plan)
-            return found, others
+            return plan, found, others
 
         def done(answer) -> None:
-            result, others = answer
+            plan, result, others = answer
             adopt = self._adopt(others) if others else False
             if adopt is None:
                 self._log("nothing was run")
@@ -1267,8 +1267,11 @@ class MainWindow(QMainWindow):
             if adopt:
                 QTimer.singleShot(0, lambda: self.refresh_status(then))     # once this operation has ended
                 return
-            self.status = result
+            added = [s for s in plan if s.id == "grid_repair" and s not in self.plan]
+            self.plan, self.status = plan, result
             self._fill_steps()
+            for s in added:
+                self._log("%s: a repair step was added to the plan: %s" % (s.role, s.title))
             finished = sum(state == "done" for state in result.values())
             self._log("progress on the server: %d of %d steps completed" % (finished, len(self.plan)))
             if then:

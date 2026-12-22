@@ -151,6 +151,15 @@ class Runner:
                         found[s.key] = ""
         return found
 
+    def broken_home(self, step: Step, home: str) -> bool:
+        """True when an unpacked, not yet installed Grid home cannot be installed from as it is."""
+        script = ('h=%s\nif [ ! -e "$h/.osib_grid_root" ] && { [ -e "$h/.osib_patching" ] || [ ! -e "$h/gridSetup.sh" ]; }; '
+                  'then echo OSIB-BROKEN; fi\necho checked\n' % q(home))
+        r = self.t.run(self.host(self.server(step)), script, timeout=60)
+        if "checked" not in r.out:
+            raise StepError("cannot check the Grid home on %s: %s" % (step.role, r.out.strip()[-500:]))
+        return "OSIB-BROKEN" in r.out
+
     def other_progress(self, steps) -> Dict[str, int]:
         """Installations recorded on the first server under another project name: name -> completed steps."""
         mine = [s for s in steps if s.role == steps[0].role]

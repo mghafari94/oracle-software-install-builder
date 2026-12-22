@@ -60,8 +60,9 @@ step that finished while the application was closed counts as completed. **Run s
 before running it again.
 
 If the server is restarted (or the installer is killed) while a Release Update is being applied, the home is half patched.
-The next run of the installation step notices this, keeps the old folder as `<home>.interrupted.<time>`, unzips a fresh
-home and continues. Delete the old folder after a successful installation.
+**Read progress** (and every Run button) notices this and adds the step
+**Unpack the Grid home again (repair)** to the plan. It asks for confirmation, keeps the old folder as
+`<home>.interrupted.<time>` and unzips a fresh home; the installation then continues. Delete the old folder after a successful installation.
 
 ## No internet needed
 

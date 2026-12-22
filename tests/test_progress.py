@@ -79,6 +79,9 @@ def test_run_next_starts_after_what_the_server_already_has(monkeypatch):
     finished = [s.key for s in w.plan[:3]]
 
     class FakeRunner:
+        def server(self, step):
+            return w.project.servers[0]
+
         def states(self, steps):
             return {s.key: "done" if s.key in finished else "" for s in steps}
 
@@ -99,6 +102,9 @@ def test_the_user_is_offered_the_installation_found_on_the_server(monkeypatch):
     finished = [s.key for s in w.plan[:3]]
 
     class FakeRunner:
+        def server(self, step):
+            return w.project.servers[0]
+
         def states(self, steps):
             return {s.key: "done" if w.project.name == "old_name" and s.key in finished else "" for s in steps}
 
