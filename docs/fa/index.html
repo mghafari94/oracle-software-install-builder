@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>راهنمای Oracle Software Install Builder</title>
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wrap">
+<header>
+<span class="name"><img src="../icon.svg" alt=""><bdi>Oracle Software Install Builder</bdi></span>
+<span><a href="../" lang="en">English guide</a> &nbsp; <a href="https://github.com/mghafari94/oracle-software-install-builder">GitHub</a></span>
+</header>
+<main>
+<section class="hero">
+<div><h1>نرم‌افزار Grid و دیتابیس اوراکل را روی سرورهای خودتان نصب کنید</h1><p>یک برنامه ویندوزی که از طریق SSH به سرور Oracle Linux وصل می‌شود و Grid Infrastructure، ASM و نرم‌افزار دیتابیس اوراکل را نصب می‌کند. نصب فقط software only است و database ساخته نمی‌شود.</p><a class="btn" href="#get">دریافت برنامه</a></div>
+<figure><img class="shot" src="../screenshots/01-home.png" alt="صفحه اصلی برنامه"><figcaption>صفحه اصلی برنامه</figcaption></figure>
+</section>
+<div class="grid">
+<section class="card" id="get">
+<h2>دریافت برنامه</h2>
+<p>فایل نصب آماده هنوز منتشر نشده است و برنامه را باید روی یک کامپیوتر ویندوزی دارای Python از source بسازید. آن کامپیوتر یک بار برای دریافت package‌های Python به اینترنت نیاز دارد.</p>
+<p><a class="btn" href="https://github.com/mghafari94/oracle-software-install-builder/archive/refs/heads/main.zip">دانلود source (فایل ZIP)</a></p>
+<div class="tabs" role="tablist">
+<button role="tab" aria-selected="true" data-tab="build">ساخت فایل exe</button>
+<button role="tab" aria-selected="false" data-tab="run">اجرا از source</button>
+</div>
+<div id="build"><p>فایل ZIP را استخراج کنید و روی <code>build_windows.bat</code> دوبار کلیک کنید. برنامه در این مسیر ساخته می‌شود:</p><pre><code>dist\OracleSoftwareInstallBuilder.exe</code></pre></div>
+<div id="run" hidden><p>فایل ZIP را استخراج کنید، در همان پوشه یک terminal باز کنید و این دستورها را اجرا کنید:</p><pre><code>py -m pip install -r requirements.txt
+py run.py</code></pre></div>
+</section>
+<section class="card"><h2>آماده‌سازی سرور</h2><ol><li><b>نسخه را انتخاب کنید.</b> نسخه Oracle، نسخه Oracle Linux و مواردی را که باید نصب شوند مشخص کنید.</li><li><b>سرور را اضافه کنید.</b> آدرس IP، host name و رمز root را وارد کنید.</li><li><b>فایل‌های نصب را اضافه کنید.</b> با دکمه <b><bdi>Add files (sorted automatically)</bdi></b> فایل‌های Grid، دیتابیس و ASMLib را بدهید.</li><li><b>دیسک‌ها را انتخاب کنید.</b> دکمه <b><bdi>Discover disks</bdi></b> را بزنید و برای هر دیسک disk group تعیین کنید. بعد صفحه Settings را بررسی کنید.</li><li><b>نصب را اجرا کنید.</b> دکمه <b><bdi>Create plan</bdi></b> را بزنید، اسکریپت‌ها را بخوانید و از <b><bdi>Run next step</bdi></b> یا <b><bdi>Run all remaining</bdi></b> استفاده کنید.</li></ol></section>
+</div>
+<div class="grid">
+<section class="card"><h2>قبل از شروع</h2><ul><li>سرور Oracle Linux (معماری x86_64) با دسترسی SSH برای root.</li><li>فایل‌های نصب اوراکل و DVD سیستم عامل Oracle Linux.</li><li>دیسک خالی برای ASM. سرورها به اینترنت نیاز ندارند.</li><li>برای اولین اجرا، یک سرور آزمایشی یا VM دارای snapshot.</li></ul></section>
+<section class="card"><h2>چه چیزی تست شده است</h2><p>نصب Oracle AI Database 26ai (بدون Release Update) روی Oracle Linux 9 با ASMLib، روی یک سرور واقعی. نسخه‌ها، سیستم عامل‌ها و روش‌های دیگر دیسک و نصب Release Update هنوز تأیید نشده‌اند.</p></section>
+</div>
+<section class="card"><h2>تصاویر برنامه</h2><div class="gallery"><figure><a href="../screenshots/05-installer-files.png"><img class="shot" loading="lazy" src="../screenshots/05-installer-files.png" alt="فایل‌های نصب"></a><figcaption>فایل‌های نصب</figcaption></figure><figure><a href="../screenshots/06-asm-disks.png"><img class="shot" loading="lazy" src="../screenshots/06-asm-disks.png" alt="دیسک‌های ASM"></a><figcaption>دیسک‌های ASM</figcaption></figure><figure><a href="../screenshots/08-build.png"><img class="shot" loading="lazy" src="../screenshots/08-build.png" alt="اجرای مراحل"></a><figcaption>اجرای مراحل</figcaption></figure></div></section>
+</main>
+<footer>این پروژه وابسته به شرکت Oracle نیست و مورد تأیید آن هم نیست.</footer>
+</div>
+<script>
+document.querySelectorAll('[data-tab]').forEach(function (b) {
+  b.onclick = function () {
+    document.querySelectorAll('[data-tab]').forEach(function (o) {
+      o.setAttribute('aria-selected', o === b);
+      document.getElementById(o.dataset.tab).hidden = o !== b;
+    });
+  };
+});
+</script>
+</body>
+</html>

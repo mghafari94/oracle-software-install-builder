@@ -8,6 +8,8 @@ created and Data Guard is not configured. Use DG Builder, a separate application
 servers nor the installation needs internet access; all installer files and packages come from your computer and the
 Oracle Linux DVD (see [No internet needed](#no-internet-needed)).
 
+**Website:** [English](https://mghafari94.github.io/oracle-software-install-builder/) | [Persian guide](https://mghafari94.github.io/oracle-software-install-builder/fa/)
+
 ## Screenshots
 
 ### Home

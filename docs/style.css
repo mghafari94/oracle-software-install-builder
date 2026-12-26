@@ -1,0 +1,29 @@
+:root{--bg:#F5F4F2;--card:#fff;--text:#161513;--muted:#665F5B;--line:#D4CFCA;--accent:#2F6670;--accent2:#244F57;--brand:#AA3A2B}
+@media (prefers-color-scheme:dark){:root{--bg:#1B1917;--card:#252320;--text:#EDEAE6;--muted:#B5AEA7;--line:#45403B;--accent:#8FC7CF;--accent2:#ABD8DE;--brand:#E58475}.btn{color:#0B2A30!important}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.75 "Segoe UI",system-ui,sans-serif}
+html[lang=fa] body{font-family:Vazirmatn,"Segoe UI",Tahoma,sans-serif}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+a{color:var(--accent)}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 0;border-bottom:1px solid var(--line)}
+.name{display:flex;align-items:center;gap:10px;font-weight:700}
+.name img{width:34px;height:34px}
+.hero{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center;padding:56px 0}
+h1{font-size:clamp(28px,4vw,46px);line-height:1.25;margin:0 0 18px}
+h2{margin:0 0 14px;font-size:24px}
+.hero p,figcaption{color:var(--muted)}
+figure{margin:0}
+img.shot{width:100%;height:auto;border:1px solid var(--line);border-radius:10px;display:block}
+.btn{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;padding:11px 20px;border-radius:7px;font-weight:600}
+.btn:hover{background:var(--accent2)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-bottom:22px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:28px;min-width:0}
+.tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.tabs button{font:inherit;background:none;border:0;border-bottom:3px solid transparent;color:var(--text);padding:8px 14px;cursor:pointer}
+.tabs button[aria-selected=true]{border-bottom-color:var(--brand);color:var(--brand);font-weight:700}
+pre{direction:ltr;text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:12px;overflow-x:auto}
+code{font-family:Consolas,monospace;direction:ltr;unicode-bidi:isolate}
+ol li{margin-bottom:12px}
+.gallery{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+footer{color:var(--muted);border-top:1px solid var(--line);padding:20px 0 40px;margin-top:34px;font-size:14px}
+@media (max-width:800px){.hero,.grid,.gallery{grid-template-columns:minmax(0,1fr)}}

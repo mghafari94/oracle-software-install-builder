@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oracle Software Install Builder</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+<header>
+<span class="name"><img src="icon.svg" alt=""><bdi>Oracle Software Install Builder</bdi></span>
+<span><a href="fa/" lang="fa">راهنمای فارسی</a> &nbsp; <a href="https://github.com/mghafari94/oracle-software-install-builder">GitHub</a></span>
+</header>
+<main>
+<section class="hero">
+<div><h1>Install Oracle Grid and database software on your own servers</h1><p>A Windows application that connects to Oracle Linux servers over SSH and installs Grid Infrastructure, ASM and the Oracle database software. It stops at software only: no database is created.</p><a class="btn" href="#get">Get the app</a></div>
+<figure><img class="shot" src="screenshots/01-home.png" alt="The home screen"><figcaption>The home screen</figcaption></figure>
+</section>
+<div class="grid">
+<section class="card" id="get">
+<h2>Get the app</h2>
+<p>There is no ready-made installer yet: you build it from the source on a Windows computer with Python. That computer needs internet access once, to download the Python packages.</p>
+<p><a class="btn" href="https://github.com/mghafari94/oracle-software-install-builder/archive/refs/heads/main.zip">Download the source (ZIP)</a></p>
+<div class="tabs" role="tablist">
+<button role="tab" aria-selected="true" data-tab="build">Build an .exe</button>
+<button role="tab" aria-selected="false" data-tab="run">Run from source</button>
+</div>
+<div id="build"><p>Extract the ZIP and double-click <code>build_windows.bat</code>. The program is created at:</p><pre><code>dist\OracleSoftwareInstallBuilder.exe</code></pre></div>
+<div id="run" hidden><p>Extract the ZIP, open a terminal in the folder and run:</p><pre><code>py -m pip install -r requirements.txt
+py run.py</code></pre></div>
+</section>
+<section class="card"><h2>Set up a server</h2><ol><li><b>Choose the release.</b> Select the Oracle version, the Oracle Linux version and what to install.</li><li><b>Add your server.</b> Enter its IP address, host name and root password.</li><li><b>Add the installer files.</b> Use <b><bdi>Add files (sorted automatically)</bdi></b> for the Grid, database and ASMLib files.</li><li><b>Pick the disks.</b> Press <b><bdi>Discover disks</bdi></b> and choose a disk group for each disk. Then check the Settings page.</li><li><b>Build.</b> Press <b><bdi>Create plan</bdi></b>, read the scripts, then use <b><bdi>Run next step</bdi></b> or <b><bdi>Run all remaining</bdi></b>.</li></ol></section>
+</div>
+<div class="grid">
+<section class="card"><h2>Before you start</h2><ul><li>Oracle Linux servers (x86_64) with SSH access as root.</li><li>Your own Oracle installer files and the Oracle Linux DVD.</li><li>Empty disks for ASM. The servers need no internet access.</li><li>A disposable lab server or a VM snapshot for your first run.</li></ul></section>
+<section class="card"><h2>Tested so far</h2><p>Oracle AI Database 26ai (without a Release Update) on Oracle Linux 9 with ASMLib, on a single real server. Other releases, operating systems, disk methods and Release Update installation are not verified yet.</p></section>
+</div>
+<section class="card"><h2>Screens</h2><div class="gallery"><figure><a href="screenshots/05-installer-files.png"><img class="shot" loading="lazy" src="screenshots/05-installer-files.png" alt="Installer files"></a><figcaption>Installer files</figcaption></figure><figure><a href="screenshots/06-asm-disks.png"><img class="shot" loading="lazy" src="screenshots/06-asm-disks.png" alt="ASM disks"></a><figcaption>ASM disks</figcaption></figure><figure><a href="screenshots/08-build.png"><img class="shot" loading="lazy" src="screenshots/08-build.png" alt="Build"></a><figcaption>Build</figcaption></figure></div></section>
+</main>
+<footer>This project is not affiliated with or endorsed by Oracle.</footer>
+</div>
+<script>
+document.querySelectorAll('[data-tab]').forEach(function (b) {
+  b.onclick = function () {
+    document.querySelectorAll('[data-tab]').forEach(function (o) {
+      o.setAttribute('aria-selected', o === b);
+      document.getElementById(o.dataset.tab).hidden = o !== b;
+    });
+  };
+});
+</script>
+</body>
+</html>
