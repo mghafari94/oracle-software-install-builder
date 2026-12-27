@@ -106,6 +106,12 @@ class Project:
         """The OS user that owns Grid Infrastructure and ASM."""
         return self.grid_user if self.offers_two_users and self.user_model == "separate" else self.oracle_user
 
+    def server_label(self, role: str) -> str:
+        """The name of a server in step lists and logs: empty when the project has only one server."""
+        if len(self.servers) < 2:
+            return ""
+        return next((s.hostname for s in self.servers if s.role == role and s.hostname), role)
+
     def diskgroups(self, s: Server) -> Dict[str, List[Disk]]:
         out: Dict[str, List[Disk]] = {}
         for d in s.disks:

@@ -1230,6 +1230,8 @@ class MainWindow(QMainWindow):
         self.steps.clear()
         colours = COLORS[self.theme.mode]
         current = self._current_step()
+        labels = [self.project.server_label(s.role) for s in self.plan]
+        width = max((len(x) for x in labels), default=0)
         for i, s in enumerate(self.plan):
             state = self.status.get(s.key)
             if state == "done":
@@ -1242,7 +1244,8 @@ class MainWindow(QMainWindow):
                 sign, word, ink = "\u25b6", "Current step", colours["t2"]
             else:
                 sign, word, ink = "\u2003", "", colours["muted"]
-            text = "%s %2d. %-9s %s" % (sign, i + 1, s.role, s.title)
+            name = labels[i].ljust(width + 2) if width else ""
+            text = "%s %2d. %s%s" % (sign, i + 1, name, s.title)
             item = QListWidgetItem(text + ("  -  " + word if word else ""))
             item.setForeground(QBrush(QColor(ink)))
             if i == current:

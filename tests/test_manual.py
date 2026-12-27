@@ -82,3 +82,10 @@ def test_profile_and_udev_commands_write_the_files(tmp_path):
     assert rules.read_text().splitlines()[0] == (
         'ACTION=="add|change", SUBSYSTEM=="block", ENV{ID_PART_ENTRY_UUID}=="abc", '
         'SYMLINK+="oracleasm/DATA01", OWNER="oracle", GROUP="asmadmin", MODE="0660"')
+
+
+def test_server_is_named_only_when_there_are_several():
+    one, two = project(count=1), project(count=2)
+    assert one.server_label("server1") == "" and two.server_label("server2") == "db2"
+    assert manual.commands(one, build_plan(one)[0]).startswith("# Check the server\n")
+    assert manual.commands(two, build_plan(two)[0]).startswith("# db1: Check the server\n")

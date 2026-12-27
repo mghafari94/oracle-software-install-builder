@@ -28,7 +28,8 @@ def commands(p: Project, step: Step) -> str:
              "disks": _disks, "grid_unzip": _grid_unzip, "grid_repair": _grid_repair,
              "grid_install": _grid_install, "grid_finish": _grid_finish, "db_install": _db_install,
              "listener": _listener}[step.id]
-    head = ["# %s: %s" % (s.role, step.title),
+    name = p.server_label(s.role)
+    head = ["# %s%s" % (name + ": " if name else "", step.title),
             "# Commands to run this step by hand. Run them as root on the server, in this order,",
             "# and stop at the first error. When the step is complete, press \"Mark as done\"."]
     return "\n".join(head + [""] + build(p, s)).rstrip() + "\n"

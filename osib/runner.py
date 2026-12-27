@@ -210,7 +210,8 @@ class Runner:
         missing = [n for n in step.secrets if n != "os" and not self.secrets.get(n)]
         if missing:
             raise StepError("enter the password(s) first: %s" % ", ".join(missing))
-        self.log("=== %s: %s" % (step.role, step.title))
+        name = self.p.server_label(step.role)
+        self.log("=== %s%s" % (name + ": " if name else "", step.title))
         if step.kind == "upload":
             self._upload(step)
         else:
