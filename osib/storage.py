@@ -14,7 +14,12 @@ from .shell import fill, q
 DISCOVER = r"""
 lsblk -b -p -n -P -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT,PKNAME,MODEL,SERIAL | sed 's/^/OSIBDISK /'
 (. /etc/os-release && echo "OSIBOS $ID $VERSION_ID")
-# disks that were already prepared for ASM: ASMLib labels, then the names given by udev rules
+# disks that were already prepared for ASM.  First the disk header itself: ASMLib and ASMFD write "ORCLDISK<label>" at
+# byte 32, which can be read even when their service is stopped.  Then what oracleasm and the udev rules say.
+lsblk -p -n -l -o NAME,TYPE | awk '$2 == "disk" || $2 == "part" || $2 == "mpath" {print $1}' | sort -u | while read -r d; do
+  h=$(dd if="$d" bs=1 skip=32 count=32 2>/dev/null | tr -d '\0')
+  case "$h" in ORCLDISK?*) l=${h#ORCLDISK}; case "$l" in *[!A-Za-z0-9_]*) ;; *) echo "OSIBLABEL $d $l" ;; esac ;; esac
+done
 if command -v oracleasm >/dev/null 2>&1; then
   lsblk -p -n -l -o NAME,TYPE | awk '$2 == "disk" || $2 == "part" || $2 == "mpath" {print $1}' | sort -u | while read -r d; do
     l=$(oracleasm querydisk "$d" 2>/dev/null | sed -n 's/.*marked an ASM disk[^"]*"\([^"]*\)".*/\1/p')
