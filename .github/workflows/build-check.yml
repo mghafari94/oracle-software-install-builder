@@ -1,0 +1,22 @@
+name: Build check
+
+on:
+  push:
+    branches: [main]
+    paths: ["osib/**", "run.py", "requirements.txt", "build_windows.bat", "tools/check_exe.ps1", ".github/workflows/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - shell: cmd
+        run: call build_windows.bat
+      - shell: pwsh
+        run: tools\check_exe.ps1
