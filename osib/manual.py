@@ -202,7 +202,9 @@ def _disks(p, s):
         if p.os_major >= 8:
             out.append("oracleasm configure --iofilter %s           # kernel 5.14 or later only"
                        % ("y" if p.asm_iofilter else "n"))
-        out += ["oracleasm init", "systemctl enable --now oracleasm"] + partition + [""]
+        out += ["systemctl enable oracleasm",
+                "systemctl restart oracleasm                # not while an ASM instance is running",
+                "oracleasm status"] + partition + [""]
         out += ["oracleasm createdisk %s %s" % (d.label, t) for d, t in targets]
         out += ["oracleasm scandisks", "oracleasm listdisks"]
     elif p.asm_method == catalog.UDEV:

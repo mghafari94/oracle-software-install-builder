@@ -89,3 +89,10 @@ def test_server_is_named_only_when_there_are_several():
     assert one.server_label("server1") == "" and two.server_label("server2") == "db2"
     assert manual.commands(one, build_plan(one)[0]).startswith("# Check the server\n")
     assert manual.commands(two, build_plan(two)[0]).startswith("# db1: Check the server\n")
+
+
+def test_asmlib_is_started_through_its_service():
+    p = project("19c", 9)
+    step = next(s for s in build_plan(p) if s.id == "disks")
+    for text in (step.script, manual.commands(p, step)):
+        assert "systemctl enable oracleasm" in text and "oracleasm init\n" not in text

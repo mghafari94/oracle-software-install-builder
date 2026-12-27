@@ -12,7 +12,8 @@ def test_asmlib_step_sets_the_filter_and_enables_the_service(wanted, flag):
     p = project(method=catalog.ASMLIB, asm_iofilter=wanted)
     script = storage.step(p, p.servers[0]).script
     assert "oracleasm configure --iofilter %s\n" % flag in script.replace("; fi", "")
-    assert "run systemctl enable --now oracleasm\n" in script
+    assert "run systemctl enable oracleasm\n" in script
+    assert "systemctl $action oracleasm" in script
 
 
 def test_the_choice_is_saved_and_older_projects_keep_the_filter_on():

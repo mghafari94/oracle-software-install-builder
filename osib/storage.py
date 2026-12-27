@@ -135,8 +135,16 @@ case "$k" in
 esac
 run oracleasm configure -e -u @@grid_user@@ -g asmadmin -s y
 if [ "$io_uring" = 1 ]; then run oracleasm configure --iofilter @@iofilter@@; fi
-run oracleasm init
-run systemctl enable --now oracleasm
+# ASMLib is started through its service ("oracleasm init" refuses while the service is stopped).  A restart makes a
+# changed configuration effective; it is skipped while an ASM instance uses the disks.
+run systemctl enable oracleasm
+action=restart
+if pgrep -f '^asm_pmon_' >/dev/null 2>&1; then action=start; fi
+say "+ systemctl $action oracleasm"
+if ! systemctl $action oracleasm; then
+  journalctl -u oracleasm -n 30 --no-pager 2>/dev/null
+  die "the oracleasm service did not $action; its last log lines are above"
+fi
 make_disk() {
   local d="$1" label="$2" p
   p=$d; [ @@partition@@ = 1 ] && p=$(part_of "$d")
