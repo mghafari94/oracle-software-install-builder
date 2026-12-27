@@ -253,11 +253,13 @@ def _ru_unzip(p):
     return ["# Release Update: unzip it once",
             "rm -rf %s" % q(root), "install -d -m 755 %s" % q(root),
             "unzip -q %s -d %s" % (q(_zips(p, "ru")[0]), q(root)), "chmod -R a+rX %s" % q(root),
-            "ls %s                 # the directory with a number is the patch directory" % q(root), ""]
+            "ls %s                 # the patch directory; a Combo patch has the GI RU one level deeper" % q(root), ""]
 
 
 def _ru_dir(p):
-    return "ru_dir=$(find %s/ru/unzipped -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' | head -1)" % p.stage_dir
+    return ("ru_dir=$(find %s/ru/unzipped -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' | head -1)\n"
+            "# a Combo patch (OJVM + GI RU) holds several patches: take the Release Update inside it\n%s\n"
+            "echo \"Release Update: $ru_dir\"" % (p.stage_dir, software.PICK_RU))
 
 
 def _grid_unzip(p, s):

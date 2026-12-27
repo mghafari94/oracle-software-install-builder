@@ -44,6 +44,13 @@ fi
 """, home=q(home), zip=q(z)))
 
 
+# A "Combo" patch (OJVM + GI Release Update) holds several patches side by side.  -applyRU needs the Release Update
+# itself: the folder that in turn holds the numbered sub-patches.  A plain Release Update is left as it is.
+PICK_RU = r"""for d in "$ru_dir"/[0-9]*/; do
+  if ls "$d"[0-9]*/etc/config/inventory.xml >/dev/null 2>&1; then ru_dir=${d%/}; break; fi
+done"""
+
+
 def _ru_prepare(p: Project) -> str:
     """Unzip the Release Update once, readable by both owners; leaves $ru_dir set in the root shell."""
     if not p.media.get("ru"):
@@ -60,8 +67,9 @@ if [ ! -e "$ru_root/.done" ]; then
 fi
 ru_dir=$(find "$ru_root" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' | head -1)
 [ -n "$ru_dir" ] || die "no patch directory inside the Release Update zip"
+@@pick@@
 say "Release Update: $ru_dir"
-""", stage=p.stage_dir, zip=q(z))
+""", stage=p.stage_dir, zip=q(z), pick=PICK_RU)
 
 
 def _move_aside(p: Project, user: str, home: str, mode: str) -> str:

@@ -2,7 +2,7 @@
 import re
 import subprocess
 
-from osib import manual
+from osib import manual, software
 from osib.build import build_plan
 from osib.software import grid_repair
 
@@ -96,3 +96,23 @@ def test_asmlib_is_started_through_its_service():
     step = next(s for s in build_plan(p) if s.id == "disks")
     for text in (step.script, manual.commands(p, step)):
         assert "systemctl enable oracleasm" in text and "oracleasm init\n" not in text
+
+
+def test_release_update_inside_a_combo_patch_is_picked(tmp_path):
+    """p40121665 is OJVM + GI RU: -applyRU needs the GI RU folder, not the folder of the combo."""
+    def patch(*parts):
+        d = tmp_path.joinpath(*parts) / "etc" / "config"
+        d.mkdir(parents=True)
+        (d / "inventory.xml").write_text("x")
+
+    patch("combo", "40121665", "39803650")                 # OJVM
+    patch("combo", "40121665", "39922757", "39915792")     # GI RU with its sub-patches
+    patch("combo", "40121665", "39922757", "39922783")
+    patch("plain", "39922757", "39915792")
+
+    def pick(start):
+        script = 'ru_dir=%s\n%s\necho "$ru_dir"' % (start, software.PICK_RU)
+        return subprocess.run(["bash", "-euc", script], capture_output=True, text=True, check=True).stdout.strip()
+
+    assert pick(tmp_path / "combo" / "40121665") == str(tmp_path / "combo" / "40121665" / "39922757")
+    assert pick(tmp_path / "plain" / "39922757") == str(tmp_path / "plain" / "39922757")
