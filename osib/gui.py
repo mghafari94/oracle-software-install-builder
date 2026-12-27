@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QList
                                QStyledItemDelegate, QStyleOptionViewItem,
                                QSizePolicy, QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
-from . import __version__, appicon, catalog, guide, icons, media, storage
+from . import __version__, appicon, catalog, guide, icons, manual, media, storage
 from .build import build_plan, read_progress
 from .config import ASM, FS, MAX_SERVERS, Disk, Project, Server, password_error
 from .runner import Runner, StepError
@@ -1067,7 +1067,20 @@ class MainWindow(QMainWindow):
         self.preview.setObjectName("code")
         self.preview.setReadOnly(True)
         split.addWidget(self.steps)
-        split.addWidget(self.preview)
+        side = QWidget()
+        side_box = QVBoxLayout(side)
+        side_box.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        self.full_script = QCheckBox("Full script")
+        self.full_script.setToolTip("Show the script the application runs, with its checks and helper functions")
+        self.full_script.toggled.connect(lambda _on: self._preview(self.steps.currentRow()))
+        self.btn_copy = button("Copy", self.copy_preview)
+        row.addWidget(self.full_script)
+        row.addStretch(1)
+        row.addWidget(self.btn_copy)
+        side_box.addLayout(row)
+        side_box.addWidget(self.preview, 1)
+        split.addWidget(side)
         split.setSizes([470, 430])
         split.setMinimumHeight(300)
         v.addWidget(split, 1)
@@ -1250,7 +1263,9 @@ class MainWindow(QMainWindow):
             self.preview.clear()
             return
         s = self.plan[row]
-        if s.kind == "upload":
+        if not self.full_script.isChecked():
+            text = manual.commands(self.project, s)
+        elif s.kind == "upload":
             text = "Copy to %s:\n\n%s" % (self.project.stage_dir, "\n".join(
                 path for k in s.uploads for path in self.project.media.get(k, [])))
         else:
@@ -1258,6 +1273,13 @@ class MainWindow(QMainWindow):
         if s.warning:
             text = "# WARNING: %s\n\n%s" % (s.warning, text)
         self.preview.setPlainText(text)
+
+    def copy_preview(self) -> None:
+        """Copy the marked text, or everything shown, to the clipboard."""
+        text = self.preview.textCursor().selectedText().replace("\u2029", "\n") or self.preview.toPlainText()
+        if text:
+            QApplication.clipboard().setText(text)
+            self._log("commands copied to the clipboard")
 
     def _runner(self, log) -> Runner:
         return Runner(self.project, self.transport, self._secrets, log)

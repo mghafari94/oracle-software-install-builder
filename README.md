@@ -58,7 +58,8 @@ Version 1.0.0 has **not** been run against a real Oracle installer or a real Ora
 | **Not checked** | real installers, real disks (ASMLib, udev, ASMFD), real SSH, the Windows build, use together with DG Builder |
 
 Use it on disposable lab virtual machines with snapshots. Test order: **19c on Oracle Linux 8, ASM with ASMLib**.
-Read each script in the preview pane before you run it.
+Read the commands of each step in the preview pane before you run it.
+Tick **Full script** to see exactly what the application executes.
 
 This project is not affiliated with or endorsed by Oracle.
 

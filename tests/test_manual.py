@@ -1,0 +1,84 @@
+"""The commands shown for running a step by hand."""
+import re
+import subprocess
+
+from osib import manual
+from osib.build import build_plan
+from osib.software import grid_repair
+
+from .matrix import all_projects, project
+
+# helper functions of the full scripts: none of them exists in an administrator's shell
+HELPERS = re.compile(r"^\s*(run|die|say|keep|managed_block|rsp_set|pm_install|offline_repo|make_disk|installer_ok)\b",
+                     re.M)
+
+
+def every_step():
+    projects = list(all_projects())
+    full = project("26ai", 9)
+    full.media.update({"opatch": ["/x/p6880880.zip"], "ru": ["/x/ru.zip"], "preinstall": ["/x/pre.rpm"]})
+    for p in projects + [full]:
+        plan = build_plan(p)
+        if p.uses_grid:
+            plan.append(grid_repair(p, p.servers[0]))
+        for step in plan:
+            yield p, step
+
+
+def test_every_step_has_commands_that_can_be_pasted(tmp_path):
+    seen = set()
+    for p, step in every_step():
+        text = manual.commands(p, step)
+        if text in seen:
+            continue
+        seen.add(text)
+        assert not HELPERS.search(text), (step.id, HELPERS.search(text).group(0))
+        assert "OSIB_" not in text and "OSIB-ERROR" not in text, step.id
+        f = tmp_path / "c.sh"
+        f.write_text(text)
+        r = subprocess.run(["bash", "-n", str(f)], capture_output=True, text=True)
+        assert r.returncode == 0 and not r.stderr, (step.id, r.stderr)
+
+
+def test_response_file_commands_set_the_keys(tmp_path):
+    p = project("26ai", 9)
+    step = next(s for s in build_plan(p) if s.id == "grid_install")
+    seds = [ln for ln in manual.commands(p, step).splitlines() if ln.startswith("sed -i -E")]
+    rsp = tmp_path / "grid.rsp"
+    rsp.write_text("installOption=\nOSDBA=\nsysasmPassword=\ndiskList=\nINVENTORY_LOCATION=\n")
+    subprocess.run(["bash", "-c", "rsp=%s\n%s" % (rsp, "\n".join(seds))], check=True)
+    values = dict(line.split("=", 1) for line in rsp.read_text().splitlines())
+    assert values == {"installOption": "HA_CONFIG", "OSDBA": "asmdba", "sysasmPassword": manual.ASM_PW,
+                      "diskList": "ORCL:DATA01", "INVENTORY_LOCATION": "/u01/app/oraInventory"}
+
+
+def test_passwords_are_only_placeholders():
+    p = project("19c", 8)
+    for step in build_plan(p):
+        text = manual.commands(p, step)
+        if step.id == "grid_install":
+            assert manual.ASM_PW in text
+        assert "Tiger" not in text
+
+
+def test_profile_and_udev_commands_write_the_files(tmp_path):
+    """Run the file writing commands in a sandbox: a quoting mistake would not be found by bash -n."""
+    p = project("19c", 8, method="udev")
+    plan = {s.id: s for s in build_plan(p)}
+    users = manual.commands(p, plan["users"])
+    profiles = users[users.index("\nhome=$(getent"):]
+    (tmp_path / ".bash_profile").write_text("# mine\n")
+    env = "getent(){ echo x:x:1:1::%s:/bin/bash; }\nchown(){ :; }\n" % tmp_path
+    subprocess.run(["bash", "-euc", env + profiles + profiles], check=True)        # twice: blocks are replaced
+    assert (tmp_path / ".bash_profile.before_install").read_text() == "# mine\n"
+    text = (tmp_path / "bash_profile_grid").read_text()
+    assert text.count("# BEGIN bash_profile_grid") == 1 and "export ORACLE_SID=+ASM" in text
+
+    disks = manual.commands(p, plan["disks"])
+    rules = tmp_path / "rules"
+    lines = disks[disks.index(": > "):disks.index("udevadm control")]
+    lines = lines.replace("/etc/udev/rules.d/99-oracle-asm-disks.rules", str(rules))
+    subprocess.run(["bash", "-euc", "udevadm(){ echo ID_PART_ENTRY_UUID=abc; }\n" + lines], check=True)
+    assert rules.read_text().splitlines()[0] == (
+        'ACTION=="add|change", SUBSYSTEM=="block", ENV{ID_PART_ENTRY_UUID}=="abc", '
+        'SYMLINK+="oracleasm/DATA01", OWNER="oracle", GROUP="asmadmin", MODE="0660"')
