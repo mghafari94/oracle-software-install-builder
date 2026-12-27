@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -34,9 +35,11 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create $env:GITHUB_REF_NAME
-          dist\OracleSoftwareInstallBuilder.exe dist\SHA256SUMS.txt
-          --title "Oracle Software Install Builder $env:GITHUB_REF_NAME"
-          --notes-file packaging\release-notes.md
-          --verify-tag
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") { $tag = $env:GITHUB_REF_NAME }
+          else { $tag = "v" + (python -c "import osib; print(osib.__version__)") }
+          gh release create $tag `
+            dist\OracleSoftwareInstallBuilder.exe dist\SHA256SUMS.txt `
+            --target $env:GITHUB_SHA `
+            --title "Oracle Software Install Builder $tag" `
+            --notes-file packaging\release-notes.md
