@@ -19,13 +19,11 @@ jobs:
       - name: Build the application
         shell: cmd
         run: call build_windows.bat
-      - name: Check that the application starts
+        env:
+          PYTHON: python
+      - name: Check that the program can load everything it needs
         shell: pwsh
-        run: |
-          $p = Start-Process dist\OracleSoftwareInstallBuilder.exe -PassThru
-          Start-Sleep -Seconds 20
-          if ($p.HasExited) { throw "the application exited with code $($p.ExitCode)" }
-          taskkill /PID $p.Id /T /F
+        run: tools\check_exe.ps1
       - name: Write the checksum
         shell: pwsh
         run: |

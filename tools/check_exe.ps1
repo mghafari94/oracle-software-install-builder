@@ -1,9 +1,9 @@
 # Run the built program like on a computer without Python and report the result as workflow annotations.
 $ErrorActionPreference = "Stop"
 $exe = (Resolve-Path "dist\OracleSoftwareInstallBuilder.exe").Path
-$versions = (pip list --format=freeze | Select-String "^(cryptography|paramiko|pyinstaller|PySide6|bcrypt|PyNaCl|cffi)=") -join " "
+$versions = (python -m pip list --format=freeze | Select-String "^(cryptography|paramiko|pyinstaller|PySide6|bcrypt|PyNaCl|cffi)=") -join " "
 Write-Host "::notice title=versions::$versions"
-$dlls = (pyi-archive_viewer -l -b $exe | Select-String "\.(dll|pyd)$" | ForEach-Object { $_.Line.Trim() } |
+$dlls = (python -m PyInstaller.utils.cliutils.archive_viewer -l -b $exe | Select-String "\.(dll|pyd)$" | ForEach-Object { $_.Line.Trim() } |
          Select-String "python|ssl|crypto|_rust|vcruntime|cffi") -join " "
 Write-Host "::notice title=bundle::$dlls"
 $report = Join-Path $env:RUNNER_TEMP "selfcheck.txt"

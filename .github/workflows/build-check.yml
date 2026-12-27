@@ -18,5 +18,7 @@ jobs:
           python-version: "3.12"
       - shell: cmd
         run: call build_windows.bat
+        env:
+          PYTHON: python
       - shell: pwsh
         run: tools\check_exe.ps1
