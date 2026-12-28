@@ -112,7 +112,7 @@ def _packages(p, s):
     if p.media.get("preinstall"):
         out += ["", "%s %s install -y %s/preinstall/*.rpm" % (pm, _REPO, p.stage_dir)]
     pre = RELEASES[p.release].preinstall
-    return out + ["", "%s %s install -y %s unzip parted psmisc" % (pm, _REPO, pre),
+    return out + ["", "%s %s install -y %s %s" % (pm, _REPO, pre, osprep.EXTRA_PACKAGES),
                   "rpm -qa '%s*'" % pre, "",
                   "# if %s is not on the DVD, download it from:" % pre,
                   "#   %s" % osprep.preinstall_link(p)]

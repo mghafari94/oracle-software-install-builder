@@ -44,6 +44,10 @@ if command -v timedatectl >/dev/null; then
 fi
 """
 
+# Tools the steps use, and what the Java windows (dbca, netca, asmca) need to open: fonts and X libraries.
+# The preinstall RPM does not bring all of them on a minimal installation.
+EXTRA_PACKAGES = "unzip parted psmisc fontconfig freetype dejavu-sans-fonts libXrender libXtst libXi"
+
 _PACKAGES = r"""
 local_rpms=$(find @@stage@@/preinstall -maxdepth 1 -name '*.rpm' 2>/dev/null | sort)
 if [ -n "$local_rpms" ]; then pm_install $local_rpms; fi
@@ -53,7 +57,7 @@ if [ -z "$(rpm -qa '@@preinstall@@*')" ]; then
   "$pm" "${OFFLINE[@]}" list available @@preinstall@@ >/dev/null 2>&1 || die "@@preinstall@@ is not on this DVD. Download the RPM on a computer with internet access: @@link@@"
   pm_install @@preinstall@@
 fi
-for tool in unzip parted psmisc; do rpm -q $tool >/dev/null 2>&1 || pm_install $tool; done
+for tool in @@extra@@; do rpm -q $tool >/dev/null 2>&1 || pm_install $tool; done
 say "preinstall package: $(rpm -qa '@@preinstall@@*' | head -1)"
 """
 
@@ -147,7 +151,7 @@ def steps(p: Project, s: Server) -> list:
                             % (s.role, s.fqdn)))
 
     out.append(Step("packages", "Preinstall RPM and packages", s.role, offline.header(p) + fill(
-        _PACKAGES, stage=q(p.stage_dir), preinstall=rel.preinstall, link=preinstall_link(p))))
+        _PACKAGES, stage=q(p.stage_dir), preinstall=rel.preinstall, link=preinstall_link(p), extra=EXTRA_PACKAGES)))
 
     owner = p.grid_owner if grid else p.oracle_user
     dirs = [("775", p.oracle_user, p.oracle_base), ("775", p.oracle_user, p.oracle_home)]

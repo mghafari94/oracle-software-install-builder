@@ -2,7 +2,7 @@
 import re
 import subprocess
 
-from osib import manual, software
+from osib import manual, osprep, software
 from osib.build import build_plan
 from osib.software import grid_repair
 
@@ -116,3 +116,9 @@ def test_release_update_inside_a_combo_patch_is_picked(tmp_path):
 
     assert pick(tmp_path / "combo" / "40121665") == str(tmp_path / "combo" / "40121665" / "39922757")
     assert pick(tmp_path / "plain" / "39922757") == str(tmp_path / "plain" / "39922757")
+
+
+def test_gui_libraries_of_dbca_are_installed():
+    """dbca on a minimal Oracle Linux fails without libfreetype.so.6."""
+    for name in ("fontconfig", "freetype", "dejavu-sans-fonts"):
+        assert name in osprep.EXTRA_PACKAGES.split()
