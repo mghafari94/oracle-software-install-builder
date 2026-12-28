@@ -3,12 +3,12 @@ A Windows application that installs Oracle Grid Infrastructure, ASM and the Orac
 
 ## Download
 
-- `OracleSoftwareInstallBuilder.exe`: run it directly. Python is not required.
+- `OracleSoftwareInstallBuilder_v<version>.exe`: run it directly. Python is not required.
 - `SHA256SUMS.txt`: checksum of the program.
 
 The program is not code-signed, so Windows SmartScreen may warn about an unknown publisher.
 
-To verify the download, run `certutil -hashfile OracleSoftwareInstallBuilder.exe SHA256` and compare the result
+To verify the download, run `certutil -hashfile OracleSoftwareInstallBuilder_v<version>.exe SHA256` and compare the result
 with `SHA256SUMS.txt`.
 
 ## Requirements
