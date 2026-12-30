@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import shlex
 
-from . import catalog, osprep, software, storage
+from . import catalog, media, osprep, software, storage
 from .catalog import RELEASES
 from .config import Project
 from .plan import Step
@@ -111,11 +111,14 @@ def _packages(p, s):
     out, pm = _dvd(p)
     if p.media.get("preinstall"):
         out += ["", "%s %s install -y %s/preinstall/*.rpm" % (pm, _REPO, p.stage_dir)]
-    pre = RELEASES[p.release].preinstall
-    return out + ["", "%s %s install -y %s %s" % (pm, _REPO, pre, osprep.EXTRA_PACKAGES),
-                  "rpm -qa '%s*'" % pre, "",
-                  "# if %s is not on the DVD, download it from:" % pre,
-                  "#   %s" % osprep.preinstall_link(p)]
+    keys = media.preinstall_releases(p)
+    pres = [RELEASES[k].preinstall for k in keys]
+    out += ["", "%s %s install -y %s %s" % (pm, _REPO, " ".join(pres), osprep.EXTRA_PACKAGES)]
+    for key, pre in zip(keys, pres):
+        out += ["rpm -qa '%s*'" % pre, "",
+                "# if %s is not on the DVD, download it from:" % pre,
+                "#   %s" % osprep.preinstall_link(p, key)]
+    return out
 
 
 def _users(p, s):

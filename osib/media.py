@@ -154,6 +154,20 @@ def release_from_name(path: str) -> str:
     return next((key for key, pattern in _RELEASE_IN_NAME if re.search(pattern, name)), "")
 
 
+def preinstall_releases(project) -> List[str]:
+    """Releases whose preinstall RPM the servers need: that of the Grid files first, then that of the database
+    files, judged by the download names; the release of the project when no name says anything."""
+    found: List[str] = []
+    for kind in ("grid", "db"):
+        if kind == "grid" and not project.uses_grid:
+            continue
+        for path in project.media.get(kind, []):
+            key = release_from_name(path)
+            if key and key not in found:
+                found.append(key)
+    return found or [project.release]
+
+
 def _rpm_names(path: str) -> List[str]:
     if path.lower().endswith(".rpm"):
         return [os.path.basename(path)]

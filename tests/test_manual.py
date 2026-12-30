@@ -2,7 +2,7 @@
 import re
 import subprocess
 
-from osib import manual, osprep, software
+from osib import manual, media, osprep, software
 from osib.build import build_plan
 from osib.software import grid_repair
 
@@ -122,3 +122,14 @@ def test_gui_libraries_of_dbca_are_installed():
     """dbca on a minimal Oracle Linux fails without libfreetype.so.6."""
     for name in ("fontconfig", "freetype", "dejavu-sans-fonts"):
         assert name in osprep.EXTRA_PACKAGES.split()
+
+
+def test_preinstall_follows_the_grid_and_database_files():
+    p = project(release="19c", os_major=9)
+    p.media.update({"grid": ["/x/LINUX.X64_2326100_grid_home.zip"], "db": ["/x/LINUX.X64_193000_db_home.zip"]})
+    assert media.preinstall_releases(p) == ["26ai", "19c"]
+    script = next(s for s in osprep.steps(p, p.servers[0]) if s.id == "packages").script
+    assert "need_preinstall oracle-ai-database-preinstall-26ai " in script
+    assert "need_preinstall oracle-database-preinstall-19c " in script
+    p.media.update({"grid": ["/x/V1.zip"], "db": ["/x/V2.zip"]})
+    assert media.preinstall_releases(p) == ["19c"]

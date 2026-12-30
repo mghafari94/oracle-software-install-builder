@@ -849,6 +849,12 @@ class MainWindow(QMainWindow):
             found.append(catalog.RELEASES[release].title)
         if majors:
             found.append("ASMLib for Oracle Linux %s" % ", ".join(map(str, majors)))
+        keys = media.preinstall_releases(self.project)
+        if len(keys) > 1:
+            warnings.append("Grid and database files are of different releases. The servers need both preinstall "
+                            "packages: %s. Add under Preinstall any RPM that is not on your Oracle Linux DVD. Note: the "
+                            "other steps still use one release, so this combination is not fully supported yet."
+                            % ", ".join(catalog.RELEASES[k].preinstall for k in keys))
         lines = ["Detected from your files: " + x for x in found] + ["Warning: " + w for w in warnings]
         text = "\n".join(lines)
         shown = self.detected.text().splitlines()

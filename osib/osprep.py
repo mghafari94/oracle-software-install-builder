@@ -1,7 +1,7 @@
 """Operating system preparation."""
 from __future__ import annotations
 
-from . import catalog, offline
+from . import catalog, media, offline
 from .config import Project, Server
 from .plan import Step
 from .shell import fill, q
@@ -51,14 +51,18 @@ EXTRA_PACKAGES = "unzip parted psmisc fontconfig freetype dejavu-sans-fonts libX
 _PACKAGES = r"""
 local_rpms=$(find @@stage@@/preinstall -maxdepth 1 -name '*.rpm' 2>/dev/null | sort)
 if [ -n "$local_rpms" ]; then pm_install $local_rpms; fi
-if [ -z "$(rpm -qa '@@preinstall@@*')" ]; then
-  offline_repo
-  [ -n "$DVD" ] || die "@@preinstall@@ is not installed and no Oracle Linux DVD was found. Put the DVD in the server (or give its ISO file in Settings), or download the RPM: @@link@@"
-  "$pm" "${OFFLINE[@]}" list available @@preinstall@@ >/dev/null 2>&1 || die "@@preinstall@@ is not on this DVD. Download the RPM on a computer with internet access: @@link@@"
-  pm_install @@preinstall@@
-fi
+need_preinstall() {
+  local pre="$1" link="$2" add="add it under Installer files, Preinstall, and create the plan again"
+  if [ -z "$(rpm -qa "$pre*")" ]; then
+    offline_repo
+    [ -n "$DVD" ] || die "$pre is not installed and no Oracle Linux DVD was found. Put the DVD in the server (or give its ISO file in Settings), or download the RPM ($link) and $add"
+    "$pm" "${OFFLINE[@]}" list available "$pre" >/dev/null 2>&1 || die "$pre is not on this DVD. Download the RPM on a computer with internet access ($link) and $add"
+    pm_install "$pre"
+  fi
+  say "preinstall package: $(rpm -qa "$pre*" | head -1)"
+}
+@@needs@@
 for tool in @@extra@@; do rpm -q $tool >/dev/null 2>&1 || pm_install $tool; done
-say "preinstall package: $(rpm -qa '@@preinstall@@*' | head -1)"
 """
 
 _USERS = r"""
@@ -123,17 +127,16 @@ def _limits(user: str) -> str:
     return "\n".join(lines)
 
 
-def preinstall_link(p: Project) -> str:
+def preinstall_link(p: Project, release: str = "") -> str:
     """Where the preinstall RPM can be downloaded on a computer that has internet access."""
     repo = "https://yum.oracle.com/repo/OracleLinux/OL%d/%s/x86_64/" % (p.os_major, "appstream" if p.os_major >= 8 else "latest")
-    if p.release == "26ai" and p.os_major >= 8:          # direct file link (the OL9 one is confirmed to download)
+    if (release or p.release) == "26ai" and p.os_major >= 8:         # direct file link (the OL9 one is confirmed to download)
         return repo + "getPackage/oracle-ai-database-preinstall-26ai-1.0-1.el%d.x86_64.rpm" % p.os_major
     return repo + "index.html"
 
 
 def steps(p: Project, s: Server) -> list:
     """[check, os, packages, users]"""
-    rel = catalog.RELEASES[p.release]
     grid = p.uses_grid
     afd_check = ""
     if grid and p.asm_method == catalog.AFD:
@@ -150,8 +153,10 @@ def steps(p: Project, s: Server) -> list:
                     warning="Changes the host name of the %s server to %s and sets SELinux to permissive."
                             % (s.role, s.fqdn)))
 
+    needs = "\n".join("need_preinstall %s %s" % (q(catalog.RELEASES[r].preinstall), q(preinstall_link(p, r)))
+                      for r in media.preinstall_releases(p))
     out.append(Step("packages", "Preinstall RPM and packages", s.role, offline.header(p) + fill(
-        _PACKAGES, stage=q(p.stage_dir), preinstall=rel.preinstall, link=preinstall_link(p), extra=EXTRA_PACKAGES)))
+        _PACKAGES, stage=q(p.stage_dir), needs=needs, extra=EXTRA_PACKAGES)))
 
     owner = p.grid_owner if grid else p.oracle_user
     dirs = [("775", p.oracle_user, p.oracle_base), ("775", p.oracle_user, p.oracle_home)]
